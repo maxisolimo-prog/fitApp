@@ -76,6 +76,18 @@ export interface BrandLogo {
   wordmark: boolean;
 }
 
+/** Fotos de la marca, rutas dentro de `public/`: la portada del inicio y la tapa de cada rutina. */
+export interface BrandPhotos {
+  hero: string;
+  /** Tapas de las cuatro plantillas iniciales. */
+  upperBody: string;
+  lowerBody: string;
+  fullBody: string;
+  atHome: string;
+  /** Tapa de las rutinas propias y de la biblioteca. */
+  other: string;
+}
+
 export interface Brand {
   id: BrandId;
   /** Nombre visible en la barra, el título de la pestaña y los textos que nombran a la app. */
@@ -86,6 +98,7 @@ export interface Brand {
   icons: { favicon: string; touch: string };
   /** Manifest de la app instalada: nombre, colores e íconos de esta marca. */
   manifest: string;
+  photos: BrandPhotos;
   tokens: BrandTokens;
   features: BrandFeatures;
 }

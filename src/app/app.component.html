@@ -85,7 +85,7 @@
 
           @if (suggestedRoutine(); as routine) {
             <article class="hero">
-              <img class="hero-img" src="images/gym-hero.jpg" alt="" width="1400" height="820">
+              <img class="hero-img" [src]="brand.photos.hero" alt="" width="1400" height="820">
               <div class="hero-body">
                 <p class="eyebrow">{{ todayPlan() === 'routine' ? 'Hoy te toca' : todayPlan() === 'rest' ? 'Hoy descansás · Si querés, entrená igual' : 'Rutina para empezar' }}</p>
                 <h2>{{ routine.name }}</h2>

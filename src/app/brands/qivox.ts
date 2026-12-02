@@ -16,6 +16,16 @@ export const qivox: Brand = {
   logo: { src: 'brand-logos/qivox-logo.png', width: 100, height: 32, wordmark: true },
   icons: { favicon: 'brand-logos/qivox-icon-192.png', touch: 'brand-logos/qivox-icon-192.png' },
   manifest: 'manifest.qivox.webmanifest',
+  // Fotos de su sala y de su web (docs/ASSETS.md). "En casa" queda con la foto general: las de Qivox son todas en el
+  // gimnasio.
+  photos: {
+    hero: 'brand-images/qivox/sala.jpg',
+    upperBody: 'brand-images/qivox/press-maquina.jpg',
+    lowerBody: 'brand-images/qivox/sentadillas.jpg',
+    fullBody: 'brand-images/qivox/peso-muerto.jpg',
+    atHome: 'images/home-workout.jpg',
+    other: 'brand-images/qivox/poleas.jpg',
+  },
   tokens: {
     dark: '#111111',
     darkDeep: '#0A0A0A',
@@ -48,6 +58,8 @@ export const qivox: Brand = {
     btnWeight: '600',
     displayWeight: '800',
     displayTracking: '-0.03em',
+    // Como los títulos de la app propia de Qivox: negrita en mayúsculas.
+    displayTransform: 'uppercase',
 
     radius: '12px',
     radiusBtn: '999px',

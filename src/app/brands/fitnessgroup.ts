@@ -13,6 +13,14 @@ export const fitnessgroup: Brand = {
   logo: { src: 'brand-logos/fitnessgroup-icon-192.png', width: 40, height: 40, wordmark: false },
   icons: { favicon: 'brand-logos/fitnessgroup-icon-192.png', touch: 'brand-logos/fitnessgroup-icon-192.png' },
   manifest: 'manifest.fitnessgroup.webmanifest',
+  photos: {
+    hero: 'images/gym-hero.jpg',
+    upperBody: 'images/strength.jpg',
+    lowerBody: 'images/mobility.jpg',
+    fullBody: 'images/strength.jpg',
+    atHome: 'images/home-workout.jpg',
+    other: 'images/strength.jpg',
+  },
   tokens: {
     dark: '#111113',
     darkDeep: '#0A0A0C',

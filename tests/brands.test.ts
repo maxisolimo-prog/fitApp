@@ -175,7 +175,7 @@ test('aplicar una marca fija variables, color del navegador y título', () => {
 
 test('el logo, los íconos y el manifest de cada marca existen y coinciden con ella', () => {
   for (const brand of brands) {
-    const files = [brand.icons.favicon, brand.icons.touch, brand.manifest, ...(brand.logo ? [brand.logo.src] : [])];
+    const files = [brand.icons.favicon, brand.icons.touch, brand.manifest, ...Object.values(brand.photos), ...(brand.logo ? [brand.logo.src] : [])];
     for (const file of files) assert.ok(existsSync(join('public', file)), `${brand.id}: falta public/${file}`);
 
     const manifest = JSON.parse(readFileSync(join('public', brand.manifest), 'utf8'));

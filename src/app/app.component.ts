@@ -417,7 +417,11 @@ export class AppComponent implements OnDestroy {
   runToastAction(){const action=this.toastAction();clearTimeout(this.toastTimer);this.toast.set('');this.toastAction.set(null);action?.run();}
   exercise(id:string){return this.store.exercises().find(e=>e.id===id)!;}
   routine(id:string){return this.store.routines().find(r=>r.id===id);}
-  imageFor(id:string){return id==='at-home'?'images/home-workout.jpg':id==='lower-body'?'images/mobility.jpg':'images/strength.jpg';}
+  imageFor(id:string){
+    const photos=this.brand.photos;
+    const byTemplate:Record<string,string>={'upper-body':photos.upperBody,'lower-body':photos.lowerBody,'full-body':photos.fullBody,'at-home':photos.atHome};
+    return byTemplate[id]??photos.other;
+  }
   get filteredRoutines(){return filterRoutineLibrary(this.store.routines(),this.store.exercises(),this.routineSearch,this.routineFilter);}
   get filteredExercises(){const q=this.search.toLocaleLowerCase('es');return this.store.exercises().filter(e=>(!this.onlyAnimated || !!EXERCISE_MEDIA[e.id])&&(!this.onlyFavorites || this.store.isFavorite(e.id))&&(this.muscle==='Todos'||e.muscle===this.muscle)&&`${e.name} ${e.muscle} ${e.equipment}`.toLocaleLowerCase('es').includes(q));}
   get muscles(){return ['Todos',...new Set(this.store.exercises().map(e=>e.muscle))];}

@@ -12,6 +12,14 @@ export const fitapp: Brand = {
   logo: { src: 'icons/icon.svg', width: 36, height: 36, wordmark: false },
   icons: { favicon: 'icons/icon.svg', touch: 'icons/icon-192.png' },
   manifest: 'manifest.webmanifest',
+  photos: {
+    hero: 'images/gym-hero.jpg',
+    upperBody: 'images/strength.jpg',
+    lowerBody: 'images/mobility.jpg',
+    fullBody: 'images/strength.jpg',
+    atHome: 'images/home-workout.jpg',
+    other: 'images/strength.jpg',
+  },
   tokens: {
     dark: '#142118',
     darkDeep: '#0E1811',

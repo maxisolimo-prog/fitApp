@@ -59,6 +59,20 @@ Incorporados el 18 de noviembre de 2026 por pedido del usuario, para mostrar la 
 
 El dibujo de los logos no se modificó: solo tamaño y margen. Los usan la barra de la app, el ícono de la pestaña y los `manifest` de cada marca (`public/manifest.qivox.webmanifest`, `public/manifest.fitnessgroup.webmanifest`).
 
+## Fotos de Qivox
+
+Incorporadas el 2 de diciembre de 2026 por pedido del usuario, para la demostración de la versión Qivox. Valen las mismas condiciones que para los logos: son de Qivox, **no hay licencia ni autorización registrada** y publicar la versión con estas fotos requiere el acuerdo del gimnasio. Están en `public/brand-images/qivox/` y las elige `photos` en `src/app/brands/qivox.ts`.
+
+| Archivo | Contenido | Tamaño | Origen | Cambios |
+| --- | --- | --- | --- | --- |
+| `sala.jpg` | Sala de Qivox con luces amarillas y el cartel QIVOX (portada del inicio) | 1200 × 630, 166.122 bytes | Imagen que pasó el usuario por WhatsApp; es la misma foto que https://qivox.com.ar/wp-content/uploads/2026/08/image2.jpg | Ninguno |
+| `press-maquina.jpg` | Hombre en una máquina de press con el QIVOX grande atrás (tren superior) | 960 × 660, 86.546 bytes | https://qivox.com.ar/wp-content/uploads/2026/08/qivox-prod-DSC07989.jpg (1067 × 1600) | Franja recortada y reducida |
+| `sentadillas.jpg` | Pareja haciendo sentadillas con disco frente al QIVOX (tren inferior) | 960 × 660, 94.421 bytes | https://qivox.com.ar/wp-content/uploads/2026/08/qivox-prod-DSC08238.jpg (1067 × 1600) | Franja recortada y reducida |
+| `peso-muerto.jpg` | Mujer en peso muerto con barra bajo el cartel de neón QIVOX (cuerpo completo) | 960 × 660, 73.759 bytes | https://qivox.com.ar/wp-content/uploads/2026/08/qivox-prod-DSC08086.jpg (1067 × 1600) | Franja recortada y reducida |
+| `poleas.jpg` | Extensión de tríceps en polea con soga (rutinas propias y de la biblioteca) | 960 × 660, 87.030 bytes | https://qivox.com.ar/wp-content/themes/astra-child/assets/img/clase-prueba-bg.jpg (1999 × 1333) | Recortado a 640 × 440 de proporción y reducido |
+
+La rutina "En casa" conserva la foto general de FitApp: todas las fotos de Qivox son en el gimnasio.
+
 ## Referencias audiovisuales investigadas
 
 `public/data/exercise-videos.json` registra los identificadores de videos publicados por Muscle & Strength y enlazados desde su propia biblioteca. Son referencias de la investigación inicial: el usuario luego precisó que busca animaciones anatómicas con músculos resaltados, como en Strong, y no videos de personas. Estos videos no constituyen los recursos visuales elegidos para la biblioteca. No se descargaron ni modificaron. Su reproducción externa requiere conexión y depende del editor y de YouTube.
