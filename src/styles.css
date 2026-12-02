@@ -533,6 +533,15 @@ img { max-width: 100%; }
 .swap-text strong { font-size: 15px; }
 .swap-text small { font-size: 12px; color: var(--muted-on-dark); }
 .swap-empty { margin: 18px 0; color: var(--muted-on-dark); }
+/* Coach IA flotante: se arrastra con el dedo o el mouse y se pega al borde más cercano. */
+.coach-fab { position: fixed; z-index: 21; right: 16px; bottom: calc(var(--bottom-nav) + 16px + env(safe-area-inset-bottom)); display: inline-flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 20px 0 16px; border: 0; border-radius: var(--radius-btn); background: var(--accent); color: var(--on-accent); font: inherit; font-weight: var(--btn-weight); box-shadow: 0 8px 24px color-mix(in srgb, var(--dark-deep) 35%, transparent); touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.coach-fab:hover { background: var(--accent-hover); }
+.coach-fab:focus-visible { outline: 3px solid var(--strong); outline-offset: 3px; }
+.coach-fab.is-placed { bottom: auto; }
+.coach-fab.is-left { right: auto; left: 16px; }
+.coach-fab.is-dragging { right: auto; cursor: grabbing; }
+.shell.with-session-pill .coach-fab:not(.is-placed) { bottom: calc(var(--bottom-nav) + 72px + env(safe-area-inset-bottom)); }
+@media (min-width: 960px) { .coach-fab { right: 32px; bottom: 32px; } .coach-fab.is-left { left: calc(var(--sidebar) + 32px); } }
 @media (min-width: 760px) {
   .sheet { inset: 24px auto 24px 50%; transform: translateX(-50%); width: min(760px, calc(100vw - 48px)); padding-inline: 20px; border-radius: 20px; animation: none; }
 }
@@ -616,6 +625,8 @@ img { max-width: 100%; }
 .legend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .legend-done { background: var(--strong); }
 .legend-planned { background: var(--bg-tint); box-shadow: inset 0 0 0 3px var(--bg-tint), inset 0 0 0 6px var(--strong); }
+  /* Marca sin saludo: la portada arranca pegada a la barra superior. */
+  .hero-cover { margin-top: -20px; }
 .legend-override { border: 1.5px solid var(--strong); }
 .day-detail h2 { font-size: 20px; }
 .day-detail .eyebrow { text-transform: none; letter-spacing: 0; font-size: 13px; }

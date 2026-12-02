@@ -69,9 +69,8 @@ Incorporadas el 2 de diciembre de 2026 por pedido del usuario, para la demostrac
 | `press-maquina.jpg` | Hombre en una máquina de press con el QIVOX grande atrás (tren superior) | 960 × 660, 86.546 bytes | https://qivox.com.ar/wp-content/uploads/2026/08/qivox-prod-DSC07989.jpg (1067 × 1600) | Franja recortada y reducida |
 | `sentadillas.jpg` | Pareja haciendo sentadillas con disco frente al QIVOX (tren inferior) | 960 × 660, 94.421 bytes | https://qivox.com.ar/wp-content/uploads/2026/08/qivox-prod-DSC08238.jpg (1067 × 1600) | Franja recortada y reducida |
 | `peso-muerto.jpg` | Mujer en peso muerto con barra bajo el cartel de neón QIVOX (cuerpo completo) | 960 × 660, 73.759 bytes | https://qivox.com.ar/wp-content/uploads/2026/08/qivox-prod-DSC08086.jpg (1067 × 1600) | Franja recortada y reducida |
+| `a-tu-ritmo.jpg` | Pareja sentada en el césped sintético mirando el celular (En casa, a tu ritmo) | 960 × 660 | https://qivox.com.ar/wp-content/themes/astra-child/assets/img/experiencia-qivox-app.jpg (1024 × 1384) | Franja recortada y reducida |
 | `poleas.jpg` | Extensión de tríceps en polea con soga (rutinas propias y de la biblioteca) | 960 × 660, 87.030 bytes | https://qivox.com.ar/wp-content/themes/astra-child/assets/img/clase-prueba-bg.jpg (1999 × 1333) | Recortado a 640 × 440 de proporción y reducido |
-
-La rutina "En casa" conserva la foto general de FitApp: todas las fotos de Qivox son en el gimnasio.
 
 ## Referencias audiovisuales investigadas
 

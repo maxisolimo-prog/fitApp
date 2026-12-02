@@ -15,6 +15,11 @@ export interface BrandFeatures {
   account: boolean;
   /** Instalación guiada como app (Perfil → Instalá). */
   install: boolean;
+  /**
+   * Fecha, saludo, "Tu semana" y "Último entrenamiento" en Mi espacio. Sin ellos la portada queda primera y el
+   * calendario y el progreso quedan solo en la navegación.
+   */
+  homeOverview: boolean;
 }
 
 /** Cada clave se aplica como variable CSS: `darkDeep` → `--dark-deep`, `ink2` → `--ink-2`. */

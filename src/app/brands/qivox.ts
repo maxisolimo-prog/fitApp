@@ -16,14 +16,13 @@ export const qivox: Brand = {
   logo: { src: 'brand-logos/qivox-logo.png', width: 100, height: 32, wordmark: true },
   icons: { favicon: 'brand-logos/qivox-icon-192.png', touch: 'brand-logos/qivox-icon-192.png' },
   manifest: 'manifest.qivox.webmanifest',
-  // Fotos de su sala y de su web (docs/ASSETS.md). "En casa" queda con la foto general: las de Qivox son todas en el
-  // gimnasio.
+  // Fotos de su sala y de su web (docs/ASSETS.md).
   photos: {
     hero: 'brand-images/qivox/sala.jpg',
     upperBody: 'brand-images/qivox/press-maquina.jpg',
     lowerBody: 'brand-images/qivox/sentadillas.jpg',
     fullBody: 'brand-images/qivox/peso-muerto.jpg',
-    atHome: 'images/home-workout.jpg',
+    atHome: 'brand-images/qivox/a-tu-ritmo.jpg',
     other: 'brand-images/qivox/poleas.jpg',
   },
   tokens: {
@@ -65,5 +64,6 @@ export const qivox: Brand = {
     radiusBtn: '999px',
     radiusField: '10px',
   },
-  features: { account: true, install: true, aiCoach: true },
+  // Sin fecha, saludo ni resúmenes: el inicio arranca con la portada de su sala.
+  features: { account: true, install: true, aiCoach: true, homeOverview: false },
 };
