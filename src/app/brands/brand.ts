@@ -20,6 +20,8 @@ export interface BrandFeatures {
    * calendario y el progreso quedan solo en la navegación.
    */
   homeOverview: boolean;
+  /** Tarjetas de rutina a foto completa, con el nombre sobre la imagen; sin esto, foto arriba y texto abajo. */
+  photoCards: boolean;
 }
 
 /** Cada clave se aplica como variable CSS: `darkDeep` → `--dark-deep`, `ink2` → `--ink-2`. */

@@ -64,6 +64,6 @@ export const qivox: Brand = {
     radiusBtn: '999px',
     radiusField: '10px',
   },
-  // Sin fecha, saludo ni resúmenes: el inicio arranca con la portada de su sala.
-  features: { account: true, install: true, aiCoach: true, homeOverview: false },
+  // Sin fecha, saludo ni resúmenes: el inicio arranca con la portada de su sala. Rutinas a foto completa.
+  features: { account: true, install: true, aiCoach: true, homeOverview: false, photoCards: true },
 };

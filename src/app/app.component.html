@@ -172,7 +172,7 @@
         @if (selectedRoutine(); as routine) {
           <section class="page" aria-labelledby="routine-title">
             <button type="button" class="back" (click)="selectedRoutine.set(null)"><app-icon name="left" />Mis rutinas</button>
-            <article class="routine-detail" [class.has-start-bar]="!store.activeWorkout()">
+            <article class="routine-detail" [class.has-start-bar]="!store.activeWorkout()" [class.is-photo]="brand.features.photoCards">
               <img class="routine-cover" [src]="imageFor(routine.id)" alt="" width="640" height="440">
               <div class="routine-info">
                 <p class="eyebrow">{{ routine.custom ? 'Mi creación' : 'Plantilla inicial' }} · {{ routine.category }}</p>
@@ -240,7 +240,7 @@
               }
             </div>
             <p class="routine-results" role="status">{{filteredRoutines.length}} de {{store.routines().length}} rutinas</p>
-            <div class="routine-grid">
+            <div class="routine-grid" [class.is-photo]="brand.features.photoCards">
               @for (routine of filteredRoutines; track routine.id) {
                 <button type="button" class="routine-card" (click)="openRoutine(routine)">
                   <img [src]="imageFor(routine.id)" alt="" width="640" height="440" loading="lazy">

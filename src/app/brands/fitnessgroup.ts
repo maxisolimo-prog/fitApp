@@ -58,5 +58,5 @@ export const fitnessgroup: Brand = {
     radiusBtn: '999px',
     radiusField: '14px',
   },
-  features: { account: true, install: true, aiCoach: true, homeOverview: true },
+  features: { account: true, install: true, aiCoach: true, homeOverview: true, photoCards: false },
 };
