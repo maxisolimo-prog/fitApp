@@ -5,6 +5,7 @@ import { WorkoutStore } from '../src/app/core/workout-store';
 import { copyRoutineDraft } from '../src/app/core/routine-library';
 import { progressPeriodStart } from '../src/app/core/progress-period';
 import { suggestStarterWeek } from '../src/app/core/starter-week';
+import { EXTRA_SEED_ROUTINES } from '../src/app/core/seed';
 import {
   buildWorkout, cleanSetNote, completeWorkout, createInitialState, deserializeState, isFactoryState, lastSetsFor, localDate, personalRecords, plannedRoutineId, suggestProgression, suggestWeeklyPlan, workoutSummaryText,
   parseLocalDate, parseSessionSwaps, recordSwap, removeRoutine, serializeState, setPauses, startOfWeek, substituteExercise, swapOrigin, validateState,
@@ -28,6 +29,20 @@ function withStorage(run: (storage: Storage) => void): void {
     else Reflect.deleteProperty(globalThis, 'localStorage');
   }
 }
+
+test('las plantillas nuevas se incorporan al actualizar y no vuelven si se borran en la versión actual', () => {
+  const state = createInitialState();
+  const templates = new Set(EXTRA_SEED_ROUTINES.map(routine => routine.id));
+  const original = state.routines.filter(routine => !templates.has(routine.id));
+  const personal = {...original[0], id: 'custom-push', name: EXTRA_SEED_ROUTINES[0].name, custom: true};
+  const previous = {...state, version: 10, routines: [...original, personal]};
+  const updated = validateState(previous)!;
+  assert.deepEqual(updated.routines.find(routine => routine.id === personal.id), personal);
+  assert.equal(updated.routines.filter(routine => routine.name === personal.name).length, 2);
+  assert.deepEqual(updated.routines.filter(routine => templates.has(routine.id)), EXTRA_SEED_ROUTINES);
+  updated.routines = updated.routines.filter(routine => routine.id !== EXTRA_SEED_ROUTINES[0].id);
+  assert.equal(validateState(updated)?.routines.some(routine => routine.id === EXTRA_SEED_ROUTINES[0].id), false);
+});
 
 test('an empty quick workout survives reload and saves completed sets without changing routines or program progress', () => {
   withStorage(() => {

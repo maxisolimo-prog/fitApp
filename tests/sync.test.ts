@@ -133,7 +133,8 @@ test('logging in on a fresh device takes the account data without asking', () =>
 test('a device left empty by an earlier version (other template durations) still takes the account data without asking', () => withStorage(async (storage) => {
   // Hasta B-07 las plantillas guardaban 45, 40, 35 y 25 minutos. Cerrar sesión deja guardado el estado de fábrica
   // de la versión que corría en ese momento.
-  const old = createInitialState();
+  const old = {...createInitialState(), version: 10};
+  old.routines = old.routines.slice(0, 4);
   old.routines.forEach((routine, index) => { routine.duration = [45, 40, 35, 25][index]; });
   storage.setItem(STORAGE_KEY, JSON.stringify(old));
   const server = new FakeServer();

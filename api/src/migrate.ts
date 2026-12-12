@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { dbConfig } from './config.ts';
 import { createPool } from './db.ts';
+import { addExtraRoutineTemplates } from './extra-routine-templates.ts';
 
 const migrationsDir = fileURLToPath(new URL('../migrations/', import.meta.url));
 
@@ -41,8 +42,10 @@ export async function migrate(pool: Pool, log: (message: string) => void = () =>
     const statements = sql.split(/;\s*(?:\r?\n|$)/).map((part) => part.replace(/^\s*--.*$/gm, '').trim()).filter(Boolean);
     const connection = await pool.getConnection();
     const changesExactIds = file === '002_exact_ids.sql';
+    const addsTemplates = file === '018_extra_routine_templates.sql';
     try {
       if (changesExactIds) await dropExactIdForeignKeys(connection);
+      if (addsTemplates) await connection.beginTransaction();
       for (const statement of statements) {
         // Los CREATE históricos sin charset no deben heredar la collation arbitraria de una base nueva:
         // sus claves VARCHAR referencian tablas explícitamente utf8mb4_unicode_ci. No modifica tablas existentes.
@@ -55,7 +58,12 @@ export async function migrate(pool: Pool, log: (message: string) => void = () =>
           await connection.query(`ALTER TABLE ?? ADD CONSTRAINT ?? ${definition}`, [table, name]);
         }
       }
+      if (addsTemplates) await addExtraRoutineTemplates(connection);
       await connection.query('INSERT INTO schema_migrations (name) VALUES (?)', [file]);
+      if (addsTemplates) await connection.commit();
+    } catch (error) {
+      if (addsTemplates) await connection.rollback();
+      throw error;
     } finally {
       await connection.query('SET FOREIGN_KEY_CHECKS = 1').catch(() => undefined);
       connection.release();

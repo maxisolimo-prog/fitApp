@@ -12,6 +12,7 @@ import {loadCoachUsage,reserveCoachUsage} from '../src/coach-usage.ts';
 import type {CoachUsage} from '../../src/app/core/coach-usage.ts';
 import { buildWorkout, completeWorkout, createInitialState, FREE_WORKOUT_ROUTINE_ID, workoutTimedSeconds, workoutVolume } from '../../src/app/core/workout-utils.ts';
 import { createQaState } from '../../scripts/qa-state.ts';
+import { EXTRA_SEED_ROUTINES } from '../../src/app/core/seed.ts';
 
 let pool: Pool;
 let server: Server;
@@ -682,4 +683,24 @@ test('weekly plan and one-off rest days are stored', async () => {
   state.schedule = [{ id: 'rest', date: '2026-11-16', routineId: null }, { id: 'extra', date: '2026-11-18', routineId: 'full-body' }];
   assert.equal((await client.call('PUT', '/api/state', { baseRevision: 0, state })).status, 200);
   assert.deepEqual((await client.call('GET', '/api/state')).data.state, state);
+});
+
+test('the template upgrade preserves a saved library, its similarly named routines and its calendar', async () => {
+  const client = new Client();
+  assert.equal((await client.call('POST', '/api/auth/register', {email: email(), password: 'una-clave-larga'})).status, 201);
+  const state = sampleState();
+  const newIds = new Set(EXTRA_SEED_ROUTINES.map(routine => routine.id));
+  state.routines = state.routines.filter(routine => !newIds.has(routine.id));
+  const personal = {...state.routines[0], id: 'custom-example', name: EXTRA_SEED_ROUTINES[0].name, custom: true};
+  state.routines.push(personal);
+  assert.equal((await client.call('PUT', '/api/state', {baseRevision: 0, state})).status, 200);
+  await pool.execute('DELETE FROM schema_migrations WHERE name = ?', ['018_extra_routine_templates.sql']);
+  assert.deepEqual(await migrate(pool), ['018_extra_routine_templates.sql']);
+  assert.deepEqual(await migrate(pool), []);
+  const saved = (await client.call('GET', '/api/state')).data;
+  assert.equal(saved.revision, 2);
+  assert.deepEqual(saved.state.routines, [...state.routines, ...EXTRA_SEED_ROUTINES]);
+  assert.deepEqual(saved.state.weeklyPlan, state.weeklyPlan);
+  assert.deepEqual(saved.state.schedule, state.schedule);
+  assert.deepEqual(saved.state.history, state.history);
 });

@@ -1,0 +1,2 @@
+-- The migration runner adds the shared templates from src/app/core/seed.ts.
+-- Existing routines, dates and history are preserved.

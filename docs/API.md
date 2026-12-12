@@ -36,12 +36,13 @@ Escrituras sólo con `Content-Type: application/json` (si no, 415): junto con `S
 | PUT | `/api/state` | `{ baseRevision, state }` | 200 `{ revision }` · 409 `{ revision, state }` · 422 inválido |
 | DELETE | `/api/account` | `{ password }` | 204 · 401 |
 
-`state` usa `FitAppState` v10, definido en `src/app/core/workout-utils.ts`. La migración 014 guarda la altura
+`state` usa `FitAppState` v11, definido en `src/app/core/workout-utils.ts`. La migración 014 guarda la altura
 opcional y el avance de la configuración del perfil por cuenta. El peso inicial forma parte de `weights`.
 El entrenamiento rápido puede sincronizarse como sesión activa vacía hasta que se agrega el primer ejercicio.
-Las copias v1–v9 se actualizan al importar. La migración 017 conserva las semanas anteriores en
+Las copias v1–v10 se actualizan al importar. La migración 017 conserva las semanas anteriores en
 `previousWeeks` con una fecha de fin exclusiva. El calendario aplica primero las excepciones de fecha.
 `partial: true` identifica una sesión que se guardó con series pendientes.
+La migración 018 agrega cuatro plantillas por su identificador a bibliotecas que ya existen. Conserva las rutinas propias, el calendario y el historial, y respeta el límite de 200 rutinas.
 
 Al subir la versión hay que reiniciar la API: la que sigue corriendo con el código anterior responde 422 a los
 datos nuevos. Conviene publicar primero el front y reiniciar la API después: en el medio, lo peor que pasa es ese

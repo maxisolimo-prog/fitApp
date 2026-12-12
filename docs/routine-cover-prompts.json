@@ -1,0 +1,22 @@
+﻿[
+  {
+    "file": "public/images/routine-push.webp",
+    "tool": "ImageGen integrado",
+    "prompt": "Photorealistic editorial sports photography used as a website card photo for a fitness app. A medium wide side angle of an adult woman in olive training clothes doing a seated dumbbell shoulder press on an adjustable gym bench, seen from the front diagonal. Framing keeps shoulders and dumbbells in the central crop. Each hand holds exactly one dumbbell. Natural anatomy and plausible gym equipment. Horizontal landscape framing, approximately 16:9 preferred, frame main action within the central 70% of the available image and leave breathing room, subject background separation. Muted warm gray and soft green tones, realistic daylight, modern gym editorial akin to candid stock sports photography. Professional but ordinary, model wears normal athletic clothes. Clean photo, no signs, logos, text, graphic overlays or borders."
+  },
+  {
+    "file": "public/images/routine-pull.webp",
+    "tool": "ImageGen integrado",
+    "prompt": "Photorealistic editorial sports photography used as a website card photo for a fitness app. A medium wide two-thirds view of an adult man in a washed charcoal T-shirt seated at a low-cable row machine, elbows drawing back alongside his torso with a small two-handed neutral-grip handle on one taut horizontal cable. Frame him and the handle from the side. Plausible machine construction and natural anatomy. Horizontal landscape framing, approximately 16:9 preferred, frame main action within the central 70% of the available image and leave breathing room, subject background separation. Muted warm gray and soft green tones, realistic daylight, modern gym editorial akin to candid stock sports photography. Professional but ordinary, model wears normal athletic clothes. Clean photo, no signs, logos, text, graphic overlays or borders."
+  },
+  {
+    "file": "public/images/routine-core.webp",
+    "tool": "ImageGen integrado",
+    "prompt": "Photorealistic editorial sports photography used as a website card photo for a fitness app. A side-on medium-wide photograph of an adult woman doing a dead bug core exercise on a charcoal mat in a calm gym studio, opposite arm extending behind and opposite leg reaching out, correct left/right anatomy, authentic athletic clothes, clean utilitarian space. Horizontal landscape framing, approximately 16:9 preferred, frame main action within the central 70% of the available image and leave breathing room, subject background separation. Muted warm gray and soft green tones, realistic daylight, modern gym editorial akin to candid stock sports photography. Professional but ordinary, model wears normal athletic clothes. Clean photo, no signs, logos, text, graphic overlays or borders."
+  },
+  {
+    "file": "public/images/routine-dumbbells.webp",
+    "tool": "ImageGen integrado",
+    "prompt": "Photorealistic editorial sports photography used as a website card photo for a fitness app. A medium-wide natural lifestyle photograph of an adult man performing a goblet squat holding one plain black dumbbell close to the chest with both hands, in a tidy apartment workout space with warm wooden floor and simple daylight. Show the head to feet within the central crop. Realistic position, one dumbbell. Horizontal landscape framing, approximately 16:9 preferred, frame main action within the central 70% of the available image and leave breathing room, subject background separation. Muted warm gray and soft green tones, realistic daylight, modern gym editorial akin to candid stock sports photography. Professional but ordinary, model wears normal athletic clothes. Clean photo, no signs, logos, text, graphic overlays or borders."
+  }
+]

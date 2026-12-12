@@ -3,12 +3,12 @@ import type {
   WeightRecord, Workout, WorkoutSet, TrainingProgram, PreviousWeek,
 } from './models';
 import { validateProgram } from './training-program';
-import { defaultProfile, seedExercises, seedRoutines } from './seed';
+import { defaultProfile, EXTRA_SEED_ROUTINES, seedExercises, seedRoutines } from './seed';
 
 export const STORAGE_KEY = 'fitapp-state-v1';
 
 /** Versión actual de FitAppState. La API rechaza guardar una anterior y la app no pisa datos de una posterior. */
-export const STATE_VERSION = 10;
+export const STATE_VERSION = 11;
 export const FREE_WORKOUT_ROUTINE_ID = '@fitapp/free';
 export const PROFILE_HEIGHT = { min: 50, max: 275 } as const;
 export const BODY_WEIGHT = { min: 1, max: 500 } as const;
@@ -309,6 +309,15 @@ export function validateState(value: unknown): FitAppState | null {
     const routine = validateRoutine(candidate);
     if (!routine) return null;
     routines.push(routine);
+  }
+  if (Number(value['version']) < 11) {
+    const knownIds = new Set(routines.map(routine => routine.id));
+    for (const template of EXTRA_SEED_ROUTINES) {
+      if (routines.length >= 200) break;
+      if (!knownIds.has(template.id)) {
+        routines.push({...template, exercises: template.exercises.map(exercise => ({...exercise}))});
+      }
+    }
   }
   const history: Workout[] = [];
   for (const candidate of value['history']) {

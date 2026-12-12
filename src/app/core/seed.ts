@@ -411,6 +411,61 @@ seedExercises.push(
 );
 for (const exercise of seedExercises) exercise.image = EXERCISE_MEDIA[exercise.id]?.poster;
 
+export const EXTRA_ROUTINE_COVERS: Readonly<Record<string, string>> = Object.freeze({
+  'default-push': 'images/routine-push.webp',
+  'default-pull': 'images/routine-pull.webp',
+  'default-core': 'images/routine-core.webp',
+  'default-dumbbells': 'images/routine-dumbbells.webp',
+});
+
+export const EXTRA_SEED_ROUTINES: readonly Routine[] = [
+  {
+    id: 'default-push', name: 'Pecho, hombros y tríceps',
+    description: 'Ejercicios de empuje con mancuernas, máquina y polea para entrenar en el gimnasio.',
+    category: 'Fuerza', duration: 25, level: 'Principiante',
+    exercises: [
+      {exerciseId:'chest-press-machine', sets:3, reps:10, weight:0, restSeconds:90},
+      {exerciseId:'shoulder-press', sets:3, reps:10, weight:0, restSeconds:75},
+      {exerciseId:'lateral-raise', sets:2, reps:12, weight:0, restSeconds:60},
+      {exerciseId:'triceps-pushdown', sets:2, reps:12, weight:0, restSeconds:60},
+    ],
+  },
+  {
+    id: 'default-pull', name: 'Espalda y bíceps',
+    description: 'Jalones, remos y curl para trabajar la espalda y los brazos.',
+    category: 'Fuerza', duration: 25, level: 'Principiante',
+    exercises: [
+      {exerciseId:'lat-pulldown', sets:3, reps:10, weight:0, restSeconds:90},
+      {exerciseId:'seated-row', sets:3, reps:10, weight:0, restSeconds:75},
+      {exerciseId:'face-pull', sets:2, reps:12, weight:0, restSeconds:60},
+      {exerciseId:'hammer-curl', sets:2, reps:12, weight:0, restSeconds:60},
+    ],
+  },
+  {
+    id: 'default-core', name: 'Abdominales y zona media',
+    description: 'Cuatro ejercicios con peso corporal para entrenar en casa o en el gimnasio.',
+    category: 'Fuerza', duration: 15, level: 'Principiante',
+    exercises: [
+      {exerciseId:'dead-bug', sets:2, reps:8, weight:0, restSeconds:45},
+      {exerciseId:'bird-dog', sets:2, reps:8, weight:0, restSeconds:45},
+      {exerciseId:'crunch', sets:2, reps:10, weight:0, restSeconds:45},
+      {exerciseId:'glute-bridge', sets:2, reps:10, weight:0, restSeconds:45},
+    ],
+  },
+  {
+    id: 'default-dumbbells', name: 'Cuerpo completo con mancuernas',
+    description: 'Sentadilla, remo y press en una sesión para entrenar con mancuernas.',
+    category: 'Fuerza', duration: 25, level: 'Principiante',
+    exercises: [
+      {exerciseId:'goblet-squat', sets:2, reps:10, weight:0, restSeconds:75},
+      {exerciseId:'one-arm-row', sets:2, reps:10, weight:0, restSeconds:75},
+      {exerciseId:'shoulder-press', sets:2, reps:10, weight:0, restSeconds:75},
+      {exerciseId:'romanian-deadlift', sets:2, reps:10, weight:0, restSeconds:75},
+      {exerciseId:'dead-bug', sets:2, reps:8, weight:0, restSeconds:45},
+    ],
+  },
+];
+
 export const seedRoutines: Routine[] = [
   {
     id: 'upper-body',
@@ -473,6 +528,8 @@ export const seedRoutines: Routine[] = [
     ],
   },
 ];
+
+seedRoutines.push(...EXTRA_SEED_ROUTINES);
 
 export const defaultProfile: Profile = {
   name: 'Atleta',

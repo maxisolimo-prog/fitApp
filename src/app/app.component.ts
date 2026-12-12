@@ -27,6 +27,7 @@ import { suggestStarterWeek } from './core/starter-week';
 import { MIN_PASSWORD_LENGTH } from './core/account-password';
 import { TrainingTeamComponent } from './features/training-team.component';
 import { TrainingInboxComponent } from './features/training-inbox.component';
+import { EXTRA_ROUTINE_COVERS } from './core/seed';
 import { WEEKDAY_NAMES } from './core/training-team';
 
 const firstUseViews = ['welcome', 'setup', 'first-week'] as const;
@@ -1031,7 +1032,7 @@ export class AppComponent implements OnDestroy {
   imageFor(id:string){
     const photos=this.brand.photos;
     const byTemplate:Record<string,string>={'upper-body':photos.upperBody,'lower-body':photos.lowerBody,'full-body':photos.fullBody,'at-home':photos.atHome};
-    return byTemplate[id]??photos.other;
+    return byTemplate[id] ?? EXTRA_ROUTINE_COVERS[id] ?? photos.other;
   }
   get filteredRoutines(){return filterRoutineLibrary(this.store.routines(),this.store.exercises(),this.routineSearch,this.routineFilter);}
   get filteredExercises() {
