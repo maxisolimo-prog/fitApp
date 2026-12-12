@@ -1,10 +1,30 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import type { Pool } from 'mysql2/promise';
+import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { dbConfig } from './config.ts';
 import { createPool } from './db.ts';
 
 const migrationsDir = fileURLToPath(new URL('../migrations/', import.meta.url));
+
+// MariaDB reciente exige quitar y recrear estas relaciones para convertir VARCHAR a VARBINARY.
+// Se adapta solo la migración histórica pendiente; no se tocan bases que ya aplicaron 002.
+const exactIdReferences = [
+  { table: 'routine_exercises', name: 'fk_routine_exercises_routine', definition: 'FOREIGN KEY (user_id, routine_id) REFERENCES routines(user_id, id) ON DELETE CASCADE' },
+  { table: 'workout_sets', name: 'fk_workout_sets_workout', definition: 'FOREIGN KEY (user_id, workout_id) REFERENCES workouts(user_id, id) ON DELETE CASCADE' },
+];
+
+async function dropExactIdForeignKeys(connection: PoolConnection): Promise<void> {
+  for (const { table, name } of exactIdReferences) {
+    // DDL commits implicitly. A retry may find that a previous run already dropped this key.
+    const [rows] = await connection.query<RowDataPacket[]>(`
+      SELECT 1 FROM information_schema.REFERENTIAL_CONSTRAINTS
+      WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = ?
+    `, [table, name]);
+    if (rows.length > 0) {
+      await connection.query('ALTER TABLE ?? DROP FOREIGN KEY ??', [table, name]);
+    }
+  }
+}
 
 /** Applies pending migrations/*.sql in name order and records them in schema_migrations. */
 export async function migrate(pool: Pool, log: (message: string) => void = () => undefined): Promise<string[]> {
@@ -20,13 +40,20 @@ export async function migrate(pool: Pool, log: (message: string) => void = () =>
     // One connection per file, so session settings such as FOREIGN_KEY_CHECKS apply to every statement.
     const statements = sql.split(/;\s*(?:\r?\n|$)/).map((part) => part.replace(/^\s*--.*$/gm, '').trim()).filter(Boolean);
     const connection = await pool.getConnection();
+    const changesExactIds = file === '002_exact_ids.sql';
     try {
+      if (changesExactIds) await dropExactIdForeignKeys(connection);
       for (const statement of statements) {
         // Los CREATE históricos sin charset no deben heredar la collation arbitraria de una base nueva:
         // sus claves VARCHAR referencian tablas explícitamente utf8mb4_unicode_ci. No modifica tablas existentes.
         const createTable = /^CREATE\s+TABLE\b/i.test(statement);
         const hasCharset = /\b(?:CHARSET|CHARACTER\s+SET)\s*=?\s*\w+/i.test(statement);
         await connection.query(createTable && !hasCharset ? statement + ' DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci' : statement);
+      }
+      if (changesExactIds) {
+        for (const { table, name, definition } of exactIdReferences) {
+          await connection.query(`ALTER TABLE ?? ADD CONSTRAINT ?? ${definition}`, [table, name]);
+        }
       }
       await connection.query('INSERT INTO schema_migrations (name) VALUES (?)', [file]);
     } finally {

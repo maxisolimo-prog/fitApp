@@ -1,0 +1,63 @@
+:host { display: block; }
+.team-page { max-width: 980px; }
+.team-filter { max-width:340px; margin:12px 0; }
+.followup { display:grid; gap:4px; font-size:14px; padding:12px 0; border-block:1px solid var(--line); }
+.invite-card.assign-editor { width:100%; max-width:720px; }
+.assignment-fields { margin:0; display:grid; gap:14px; min-width:0; padding:0; border:0; grid-template-columns:minmax(0,1fr); }
+.assignment-fields .field { min-width:0; }
+.recipient-list, .consultation, .variant-row {display:grid; gap:10px; overflow-wrap:anywhere; grid-template-columns:minmax(0,1fr); }
+.recipient-list label { cursor:pointer; }
+.personalization, .variant-row, .consultation { padding:12px 0; border-top:1px solid var(--line); }
+.variant-values { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(94px,1fr)); }
+.variant-row .link {justify-self:start;}
+.personalization summary, .plan-preview summary {cursor:pointer; padding:10px 0; font-weight:600; min-height:44px; }
+.plan-preview, .assigned-item { width:100%; min-width:0; overflow-wrap:anywhere; }
+.plan-preview p {margin:6px 0 12px;}
+.plan-preview {scroll-margin-top:90px;}
+.team-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.team-tabs { width: min(100%, 340px); }
+.team-tabs button { min-width: 0; padding: 6px 12px; }
+.team-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 285px), 1fr)); gap: 14px; }
+.team-avatar { display: grid; place-items: center; width: 46px; height: 46px; flex: 0 0 46px; border-radius: 12px; background: var(--dark); color: var(--accent); font-size: 16px; font-weight: 700; }
+.person-heading { display: flex; align-items: center; gap: 12px; }
+.person-heading > div, .invite-card p { min-width: 0; overflow-wrap: anywhere; }
+.person-heading h2 { margin-bottom: 2px; }
+.person-card { gap: 16px; }
+.team-empty { grid-column: 1 / -1; padding: clamp(20px, 4vw, 32px); }
+.team-empty p { max-width: 53ch; }
+.learner-stats { display: grid; grid-template-columns: minmax(0, 0.75fr) minmax(0, 1fr); gap: 12px; margin: 0; padding: 12px 14px; background: var(--surface-tint); border: 1px solid var(--line); border-radius: var(--radius-btn); }
+.learner-stats dt { font-size: 12px; color: var(--ink-2); }
+.learner-stats dd { margin: 4px 0 0; font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.learner-actions { margin-top: auto; }
+.learner-actions > button { flex-grow: 1; }
+.invite-card { max-width: 540px; }
+.invite-action, .unlink-link, .back-link { align-self: flex-start; }
+.unlink-link, .back-link { min-height: 44px; }
+.back-link { display: inline-flex; align-items: center; gap: 5px; }
+.team-notice { align-self: flex-start; margin: 0; }
+.student-detail { display: flex; flex-direction: column; gap: 14px; }
+.learner-header { flex-flow: row wrap; justify-content: space-between; align-items: center; }
+.trainer-permissions, .assigned-list { display: flex; flex-direction: column; gap: 8px; }
+.trainer-permissions > button { align-self: flex-start; }
+.assigned-list { border-top: 1px solid var(--line); padding-top: 12px; }
+.assigned-list h3 { margin: 0; font-size: 14px; }
+.assigned-item { padding: 10px; display: grid; gap: 6px; justify-items: start; background: var(--surface-tint); border: 1px solid var(--line); border-radius: var(--radius-btn); }
+.progress-card { gap: 8px; }
+.team-session { border-top: 1px solid var(--line); }
+.team-session summary { padding: 12px 0; min-height: 44px; cursor: pointer; }
+.team-session summary span { margin-left: 0.6em; }
+.session-sets { list-style: none; padding: 0 0 8px; margin: 0; }
+.session-sets li { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 6px 8px; background: var(--surface-tint); border-bottom: 1px solid var(--line); }
+.weight-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 7px 12px; padding: 10px 12px; background: var(--bg-tint); border-radius: var(--radius-btn); }
+.weight-summary span { font-size: 13px; color: var(--ink-2); }
+.assignment-days { padding: 0; margin: 0; border: 0; min-width: 0; }
+.assignment-days legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
+.assignment-day-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.assignment-day { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; min-height: 44px; border: 1px solid var(--line); border-radius: var(--radius-btn); cursor: pointer; font-size: 13px; }
+.assignment-day.is-selected { border-color: var(--strong); background: var(--bg-tint); }
+.assignment-day input { width: 16px; height: 16px; accent-color: var(--strong); }
+@media (max-width: 520px) {
+  .team-tabs { width: 100%; }
+  .team-toolbar > .btn { width: 100%; }
+  .learner-header .actions { width: 100%; }
+}

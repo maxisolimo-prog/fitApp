@@ -2,7 +2,7 @@ import { Component, EventEmitter, Input, Output, computed, inject, signal, type 
 import { FormsModule } from '@angular/forms';
 import type { Exercise, FitnessLevel, MuscleId, Routine, RoutineCategory, RoutineExercise, TrainingPlace } from '../core/models';
 import { BackClose, type BackLayer } from '../back-close';
-import { loadHint } from '../load-hint';
+import { isBodyweight, loadHint } from '../load-hint';
 import { muscleSentence } from '../core/muscles';
 import {
   PROPOSAL_MINUTES, ROUTINE_TARGETS, ROUTINE_TARGET_LABELS, TRAINING_FOCUS_LABELS, TRAINING_PLACE_LABELS,
@@ -38,6 +38,10 @@ const MAX_EXERCISES = 50;
 
       <form #routineForm="ngForm" (ngSubmit)="save()" (keydown.enter)="formEnter($event)" novalidate>
         <p class="sr-only" role="status" aria-atomic="true">{{ announcement() }}</p>
+        <div class="footer-actions editor-save-bar">
+          <button type="button" class="secondary-button" (click)="requestLeave()">Cancelar</button>
+          @if (entries.length || routine) { <button type="submit" class="primary-button">Guardar rutina</button> }
+        </div>
         @if (builderOpen()) {
           <div class="builder" role="group" aria-labelledby="builder-title">
             <h3 id="builder-title" tabindex="-1">Te armamos una propuesta</h3>
@@ -98,17 +102,17 @@ const MAX_EXERCISES = 50;
             <h3 id="exercises-title" tabindex="-1">Ejercicios</h3>
             <span class="exercise-count">{{ entries.length }} {{ entries.length === 1 ? 'ejercicio' : 'ejercicios' }}@if (entries.length) { <span> · <span aria-hidden="true">≈ </span><span class="sr-only">unos </span>{{ estimate }} min</span> }</span>
           </div>
-          <p class="exercise-help">{{ showWeights() ? 'Kg de arranque; 0 para peso corporal.' : 'La carga la ponés al entrenar y queda guardada para la próxima.' }} La duración se estima con tus series y descansos.</p>
+          <p class="exercise-help">@if (hasRepetitionEntries) { {{ showWeights() ? 'Usá 0 kg cuando entrenes sin carga. Si ya registraste el ejercicio, la próxima sesión trae tus últimas series.' : 'La carga que registrás al entrenar queda guardada para la próxima.' }} } La duración se estima con tus series y descansos.</p>
           @if (proposalNote()) {
             <div class="proposal-note">
               <p><strong>Es una propuesta general</strong> con ejercicios del catálogo. Cambiá, sacá o agregá lo que quieras antes de guardar.</p>
               @if (undoEntries) { <button type="button" class="text-button" (click)="undoProposal()">Volver a la lista anterior</button> }
             </div>
           }
-          @if ((!routine && !builderOpen()) || (entries.length && !showWeights())) {
+          @if ((!routine && !builderOpen()) || (hasRepetitionEntries && !showWeights())) {
             <div class="list-tools">
               @if (!routine && !builderOpen()) { <button type="button" id="builder-open" class="text-button" (click)="openBuilder()">{{ builderLink }}</button> }
-              @if (entries.length && !showWeights()) { <button type="button" class="text-button" (click)="revealWeights()">Cargar kilos de arranque</button> }
+              @if (hasRepetitionEntries && !showWeights()) { <button type="button" class="text-button" (click)="revealWeights()">Cargar kilos de arranque</button> }
             </div>
           }
         }
@@ -148,7 +152,9 @@ const MAX_EXERCISES = 50;
                     <label class="field"><span>Reps</span><input type="number" [name]="'reps-' + i" [(ngModel)]="entry.reps" min="1" max="999" step="1" required inputmode="numeric" [attr.aria-invalid]="attempted && !integerInRange(entry.reps, 1, 999)"></label>
                   }
                   @if (showWeights() && entry.durationSeconds === undefined) {
-                    <label class="field"><span>Kg</span><input class="weight-input" type="number" [name]="'weight-' + i" [(ngModel)]="entry.weight" min="0" max="2000" step="0.5" required inputmode="decimal" [attr.aria-invalid]="attempted && !numberInRange(entry.weight, 0, 2000)"></label>
+                    <label class="field"><span>{{ weightLabel(entry.exerciseId) }}</span><input class="weight-input" type="number"
+                      [id]="'routine-weight-' + entry.exerciseId" [name]="'weight-' + i" [(ngModel)]="entry.weight"
+                      min="0" max="2000" step="any" required inputmode="decimal" [attr.aria-invalid]="attempted && !numberInRange(entry.weight, 0, 2000)"></label>
                   }
                   <label class="field"><span>Descanso (s)</span><input type="number" [name]="'rest-' + i" [(ngModel)]="entry.restSeconds" min="0" max="3600" step="5" required inputmode="numeric" [attr.aria-invalid]="attempted && !integerInRange(entry.restSeconds, 0, 3600)"></label>
                 </div>
@@ -170,7 +176,7 @@ const MAX_EXERCISES = 50;
 
         @if (!entries.length && !builderOpen()) { <p class="empty-exercises">Todavía no elegiste ejercicios. Agregá los que vas a hacer.</p> }
         @if (!entries.length && builderOpen()) { <p class="or-manual">¿Ya sabés qué querés hacer?</p> }
-        <button type="button" class="add-button" (click)="openPicker()" [disabled]="!canAdd">
+        <button type="button" id="routine-add-exercises" class="add-button" (click)="openPicker()" [disabled]="!canAdd">
           <span aria-hidden="true">＋</span> {{ !entries.length && builderOpen() ? 'Elegir yo los ejercicios' : 'Agregar ejercicios' }}
         </button>
 
@@ -220,10 +226,6 @@ const MAX_EXERCISES = 50;
         @if (saveError) { <p class="save-error" role="alert">{{ saveError }}</p> }
         <footer class="editor-footer">
           <p>{{ routine && !routine.custom ? 'Se guardará como una nueva rutina. La plantilla original se conserva.' : 'Podés volver a editar tu rutina cuando quieras.' }}</p>
-          <div class="footer-actions">
-            <button type="button" class="secondary-button" (click)="requestLeave()">Cancelar</button>
-            @if (entries.length || routine) { <button type="submit" class="primary-button">Guardar rutina</button> }
-          </div>
         </footer>
       </form>
     </section>
@@ -347,7 +349,7 @@ const MAX_EXERCISES = 50;
     .row-tools{display:flex;gap:2px;flex-shrink:0}
     .tool-button{display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:10px;background:transparent;color:var(--ink-2)}
     .tool-button:hover:not(:disabled){background:var(--bg);color:var(--ink)}.tool-button.remove:hover{background:var(--danger-bg);color:var(--danger)}.tool-button svg{width:20px;height:20px}
-    .exercise-numbers{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}.exercise-numbers.with-weights{grid-template-columns:repeat(4,1fr)}.exercise-numbers .field{justify-content:flex-end}
+    .exercise-numbers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}.exercise-numbers.with-weights{grid-template-columns:repeat(4,minmax(0,1fr))}.exercise-numbers .field{justify-content:flex-end}
     .exercise-numbers input{background:var(--bg);font-variant-numeric:tabular-nums;text-align:center}
     .row-error{color:var(--danger);font-size:12px;margin:10px 0 0;line-height:1.5}
     .add-button{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:1.5px dashed var(--strong);border-radius:12px;background:transparent;color:var(--ink);min-height:52px;margin-top:12px;font-size:15px;font-weight:600}
@@ -356,6 +358,9 @@ const MAX_EXERCISES = 50;
     .save-error{font-size:13px;background:var(--danger-bg);color:var(--danger-ink);padding:12px 15px;border-radius:8px;margin:20px 0}
     .editor-footer{border-top:1px solid var(--line);margin-top:24px;padding:22px 0;display:flex;align-items:center;justify-content:space-between;gap:24px}
     .editor-footer p{font-size:12px;line-height:1.6;color:var(--ink-2);max-width:340px;margin:0}.footer-actions{display:flex;gap:10px;flex-shrink:0}
+    .editor-save-bar{position:sticky;top:var(--editor-sticky-top,60px);z-index:8;justify-content:flex-end;margin-bottom:16px;padding:8px 0;background:var(--surface);border-bottom:1px solid var(--line)}
+    .routine-editor :is(input,select,textarea,.add-button){scroll-margin-block-start:76px}
+    @media(min-width:960px){.editor-save-bar{top:0}}
     .primary-button,.secondary-button{border-radius:var(--radius-btn);min-height:46px;padding:10px 18px;font-size:14px;font-weight:var(--btn-weight);display:flex;align-items:center;justify-content:center;gap:8px}
     .primary-button{color:var(--on-accent);background:var(--accent);border:1px solid var(--accent)}.primary-button:hover:not(:disabled){background:var(--accent-hover)}
     .secondary-button{border:1px solid var(--line);background:var(--surface);color:var(--ink)}.secondary-button:hover{border-color:var(--ink)}
@@ -401,6 +406,7 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
   readonly brand=inject(BRAND);
   @Input() routine: Routine | null = null;
   @Input() copySourceName: string | null = null;
+  @Input() loadExerciseId: string | null = null;
   @Output() readonly saved = new EventEmitter<void>();
   @Output() readonly cancelled = new EventEmitter<void>();
   readonly store = inject(WorkoutStore);
@@ -496,6 +502,8 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
   ngOnInit(): void {
     if (!this.ready) this.reset();
     this.watchBack();
+    const exerciseId = this.loadExerciseId;
+    if (exerciseId) setTimeout(() => document.getElementById(`routine-weight-${exerciseId}`)?.focus());
   }
 
   /** Deja el formulario como corresponde a la rutina recibida (o vacío, con la propuesta a la vista, si es nueva). */
@@ -517,7 +525,7 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
     this.proposalLevel = null;
     this.announcement.set('');
     this.suggestedName = '';
-    this.showWeights.set(this.entries.some((entry) => entry.weight > 0));
+    this.showWeights.set(!!this.routine);
     this.mapOpen.set(false);
     this.attempted = false;
     this.saveError = '';
@@ -744,6 +752,10 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
     return this.entries.length < MAX_EXERCISES && this.store.exercises().some((exercise) => !this.isUsed(exercise.id));
   }
 
+  get hasRepetitionEntries(): boolean {
+    return this.entries.some((entry) => entry.durationSeconds === undefined);
+  }
+
   get valid(): boolean {
     return this.name.trim().length > 0 && this.name.trim().length <= 80 && this.description.length <= 300
       && this.categories.includes(this.category)
@@ -760,6 +772,9 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
     else { delete entry.durationSeconds; entry.reps = 10; entry.weight = 0; }
   }
   exerciseName(id: string): string { return this.exerciseById(id)?.name ?? id; }
+  weightLabel(id: string): string {
+    return isBodyweight(this.exerciseById(id)?.equipment ?? '') ? 'Lastre (kg)' : 'Carga (kg)';
+  }
   /** Grupo, equipo y, si hace falta, qué representa el número de Kg ("kg por mancuerna"). */
   exerciseMeta(id: string): string {
     const exercise = this.exerciseById(id);
@@ -914,11 +929,17 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
     if (!this.valid) {
       this.saveError = 'Completá el nombre y agregá al menos un ejercicio con valores válidos.';
       // El botón ya no se deshabilita: en su lugar, lleva a lo primero que falta.
-      setTimeout(() => document.querySelector<HTMLElement>('app-routine-editor [aria-invalid="true"]')?.focus());
+      setTimeout(() => {
+        const field = document.querySelector<HTMLElement>('app-routine-editor .exercise-row [aria-invalid="true"]')
+          ?? document.querySelector<HTMLElement>('app-routine-editor [aria-invalid="true"]')
+          ?? document.getElementById('routine-add-exercises');
+        field?.scrollIntoView({ block: 'center' });
+        field?.focus({ preventScroll: true });
+      });
       return;
     }
     const routine: Routine = {
-      id: this.routine?.custom ? this.routine.id : `custom-${crypto.randomUUID()}`,
+      id: this.routine?.custom ? this.routine.id : this.store.newRoutineId(),
       name: this.name.trim(), description: this.description.trim(), duration: this.estimate,
       category: this.category, level: this.level, custom: true,
       exercises: this.entries.map((entry) => ({ ...entry })),

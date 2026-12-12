@@ -148,3 +148,23 @@ Compartidas el 20 de noviembre de 2026 y archivadas en PNG.
 | [08 · Mapa muscular por período](competencia/fitness-online-08-mapa-muscular-periodo.png) | Mapa en Mi progreso con filtros de sesión, semana y mes, y detalle de series al tocar una zona. Corresponde a B-15. |
 | [09 · Peso y distribución muscular](competencia/fitness-online-09-peso-y-distribucion-muscular.png) | Gráfico de peso corporal y desglose por grupo muscular a partir de los registros. |
 | [10 · Previa del plan de entrenamiento](competencia/fitness-online-10-previa-plan-entrenamiento.png) | Vista previa con duración, miniaturas, series o tiempo por ejercicio y avance de la sesión. |
+
+## Revisión aplicada: rutinas y continuidad (21 de noviembre de 2026)
+
+La comparación orienta problemas concretos; no demuestra superioridad global ni resultados físicos. Se contrastó la documentación pública con el flujo real de FitApp en móvil y escritorio.
+
+| Evidencia de la competencia | Problema que resolvemos en FitApp | Entrega |
+| --- | --- | --- |
+| [Hevy permite duplicar una rutina](https://help.hevyapp.com/hc/en-us/articles/35119576252951-Reset-Data-Duplicate-Exercise-Routines-and-Manual-Deletion), editarla y guardarla conservando el historial de los mismos ejercicios. | Crear una variante para viajar o cambiar de equipo exigía reconstruirla o modificar el original. | B-35: «Crear copia» abre un borrador independiente con nombre único. Solo aparece en la lista al guardar. Original, programa, sesión activa e historial se conservan. |
+| [Strong distingue plantilla y sesión realizada](https://help.strongapp.io/article/105-about-templates). Una plantilla reutiliza ejercicios y series; no cuenta como entrenamiento. | Una variante no debe generar registros, avances ni récords. | La copia conserva las prescripciones, incluidas las de tiempo, y las referencias a ejercicios. Se verificó que no crea una sesión ni altera datos previos. La ayuda de Strong está fechada en 2021: se usa el concepto, sin inferir precios o límites actuales. |
+| La [organización de rutinas de Hevy](https://help.hevyapp.com/hc/en-us/articles/34953606698903-Build-a-Workout-Program-Create-Organize-Routines) prioriza reutilizar y ordenar un programa. | Los filtros de FitApp no encontraban una rutina por el equipo o los ejercicios que contiene. | B-35: búsqueda por términos combinados, sin tildes, por nombre, descripción, grupo, ejercicio y equipo. Se combina con nivel y «Mis creaciones», con cantidad de resultados y recuperación del estado vacío. |
+| Las capturas de Fitness Online aportadas por el usuario muestran contenido y duración antes de comenzar. | El programa de FitApp solo mostraba el nombre de la próxima rutina. | B-34: tiempo estimado, nivel, cantidad de ejercicios, posters y demostraciones desde la previa. Al cerrar la ficha se conserva el punto de regreso y el foco. |
+
+### Decisiones desde el alumno y el gimnasio
+
+- **Encontrar primero, configurar después.** La explicación del programa vacío ocupaba gran parte de la pantalla de 390 px. Se redujo a una frase y las condiciones completas quedan en el editor. La búsqueda ya entra en la primera pantalla. Es una mejora observada en FitApp; no se presume que otras apps carezcan de ella.
+- **Conservar trabajo e historial.** Las copias se guardan explícitamente y la salida con cambios ofrece seguir editando. B-31 permite cambiar el nombre o el futuro del programa sin reiniciar lo completado. Para el gimnasio, esto reduce el riesgo de perder datos al adaptar una rutina; el ahorro de tiempo todavía debe medirse con usuarios.
+- **Disponibilidad clara.** B-32 presenta cuenta y cupos del coach antes de pedir una propuesta, con reservas persistentes y sin reintentos automáticos. Es una decisión propia de FitApp para evitar pedidos fallidos y controlar consumo; no surge de una comparación de planes de IA de otras apps.
+- **Calidad antes que más decoración.** Esta entrega reutiliza los 48 posters y demostraciones originales. No se producen nuevas imágenes por tenerlas disponibles. La animación se muestra al consultar técnica y las listas siguen estáticas.
+
+La próxima validación de producto debe medir con alumnos y un entrenador: tiempo para encontrar una rutina por equipo, tiempo para crear una variante y capacidad de volver al entrenamiento sin perder una serie. No hay todavía estudio comparativo de usabilidad, ahorro de soporte ni revisión profesional de la técnica. Las fuentes respaldan las funciones documentadas de la competencia; las prioridades y beneficios esperados son inferencias de diseño propias.

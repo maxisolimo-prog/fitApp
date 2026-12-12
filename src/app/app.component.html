@@ -1,6 +1,6 @@
-<a class="skip-link" href="#contenido" [attr.inert]="sheetOpen() ? '' : null" (click)="skipToContent($event)">Saltar al contenido</a>
+<a class="skip-link" href="#contenido" [attr.inert]="sheetOpen() || confirmation() || sync.conflict() ? '' : null" (click)="skipToContent($event)">Saltar al contenido</a>
 
-<div class="shell" [attr.inert]="sheetOpen() ? '' : null">
+<div class="shell" [class.with-session-pill]="showSessionPill()" [class.is-first-use]="firstUse()" [attr.inert]="sheetOpen() || confirmation() || sync.conflict() ? '' : null">
   <!-- Escritorio: barra lateral -->
   <aside class="sidebar">
     <button type="button" class="brand" (click)="navigate('home')" [attr.aria-label]="brand.name + ', ir a Mi espacio'">
@@ -10,13 +10,13 @@
     <nav class="side-nav" aria-label="Navegación principal">
       @for (item of nav; track item.id) {
         <button type="button" class="side-link"
-          [class.is-active]="view() === item.id || (item.id === 'routines' && view() === 'editor')"
-          [attr.aria-current]="view() === item.id ? 'page' : null" (click)="navigate(item.id)">
+          [class.is-active]="navView() === item.id || (item.id === 'routines' && view() === 'editor')"
+          [attr.aria-current]="navView() === item.id ? 'page' : null" (click)="navigate(item.id)">
           <app-icon [name]="item.icon" />{{ item.label }}
         </button>
       }
     </nav>
-    @if (store.activeWorkout(); as active) {
+    @if (showSessionPill() && store.activeWorkout(); as active) {
       <button type="button" class="side-session" [class.is-active]="view() === 'workout'" (click)="navigate('workout')">
         <span class="pulse" aria-hidden="true"></span>
         <span><small>Sesión en curso</small><strong>{{ active.routineName }}</strong></span>
@@ -24,6 +24,12 @@
       </button>
     }
     <div class="side-foot">
+      @if (brand.features.account) {
+        <button type="button" class="side-link" [class.is-active]="view() === 'team'"
+          [attr.aria-current]="view() === 'team' ? 'page' : null" (click)="navigate('team')">
+          <app-icon name="user" />Mis alumnos
+        </button>
+      }
       <button type="button" class="side-link" [class.is-active]="view() === 'profile'"
         [attr.aria-current]="view() === 'profile' ? 'page' : null" (click)="navigate('profile')">
         <app-icon name="user" />Perfil y datos
@@ -57,14 +63,111 @@
     }
 
     @switch (view()) {
+      @case ('welcome') {
+        <section class="welcome" aria-labelledby="welcome-title">
+          <div class="welcome-image">
+            <img [src]="brand.photos.hero" alt="" fetchpriority="high">
+            <span class="welcome-brand">
+              @if (brand.logo; as logo) { <img [src]="logo.src" [alt]="logo.wordmark ? brand.name : ''" [class.brand-wordmark]="logo.wordmark"> }
+              @if (!brand.logo?.wordmark) { {{ brand.name }} }
+            </span>
+          </div>
+          <div class="welcome-content">
+            <h1 id="welcome-title" class="first-use-title" tabindex="-1">Tu entrenamiento empieza acá</h1>
+            <p class="lead">Armá tu semana y guardá tus rutinas y tu progreso para seguir desde cualquier dispositivo.</p>
+            @if (welcomeForm()) {
+              <ng-container *ngTemplateOutlet="accountCard" />
+              <button type="button" class="link welcome-back" [disabled]="sync.busy()" (click)="returnToWelcome()">Volver a las opciones</button>
+            } @else {
+              <div class="welcome-actions">
+                <button type="button" class="btn btn-primary" (click)="showWelcomeForm('register')">Crear cuenta <app-icon name="arrow" /></button>
+                <button type="button" class="btn btn-secondary" (click)="showWelcomeForm('login')">Ingresar</button>
+                <button type="button" class="link welcome-guest" (click)="openSetup()">Continuar como invitado</button>
+              </div>
+            }
+          </div>
+        </section>
+      }
+
+      @case ('setup') {
+        <section class="page first-use-page" aria-labelledby="setup-title">
+          <header class="page-head">
+            <h1 id="setup-title" class="first-use-title" tabindex="-1">Configurá tu perfil</h1>
+            <p class="lead">Contanos cómo querés entrenar para armar una semana que encaje con vos.</p>
+          </header>
+          <ng-container *ngTemplateOutlet="profileForm; context: { $implicit: true }" />
+        </section>
+      }
+
+      @case ('first-week') {
+        <section class="page first-use-page" aria-labelledby="first-week-title">
+          <header class="page-head">
+            <h1 id="first-week-title" class="first-use-title" tabindex="-1">Tu primera semana</h1>
+            <p class="lead">{{ focusLabels[store.profile().focus] }} · {{ placeLabels[store.profile().place] }} · {{ store.profile().level }}</p>
+          </header>
+          <article class="card first-week-card" aria-label="Semana sugerida">
+            <ol class="first-week-list">
+              @for (row of firstWeekRows(); track row.day; let i = $index) {
+                <li class="first-week-row" [class.is-rest]="!row.routine">
+                  @if (firstWeekEditing()) {
+                    <label class="first-week-day" [for]="'first-week-day-' + i">{{ row.day }}</label>
+                    <select [id]="'first-week-day-' + i" [ngModel]="row.routine?.id ?? ''" (ngModelChange)="editFirstWeekDay(i, $event)">
+                      <option value="">Descanso</option>
+                      @for (routine of firstWeekRoutines(); track routine.id) { <option [value]="routine.id">{{ routine.name }}</option> }
+                    </select>
+                  } @else {
+                    <span class="first-week-day">{{ row.day }}</span>
+                    <span>{{ row.routine?.name ?? 'Descanso' }}</span>
+                    @if (row.routine) { <span class="first-week-duration" [attr.aria-label]="'Aproximadamente ' + row.minutes + ' minutos'">≈ {{ row.minutes }} min</span> }
+                  }
+                </li>
+              }
+            </ol>
+            <button type="button" class="link first-week-edit" (click)="firstWeekEditing.set(!firstWeekEditing())">{{ firstWeekEditing() ? 'Ver resumen' : 'Editar la semana' }}</button>
+          </article>
+          @if (firstWeekReplacement()) {
+            <div class="banner" role="status">Tu calendario ya tiene una semana tipo. Confirmá si querés reemplazarla. Las fechas que programaste por separado se conservan.</div>
+          }
+          @if (!firstWeekSession()) { <p class="muted small" role="status">Elegí al menos una rutina para guardar la semana o empezar a entrenar.</p> }
+          @if (firstWeekError(); as error) { <p class="form-error" role="alert">{{ error }}</p> }
+          <div class="actions first-use-actions">
+            <button type="button" class="btn btn-primary" (click)="saveFirstWeek()" [disabled]="!firstWeekSession()">
+              <app-icon name="calendar" />{{ firstWeekReplacement() ? 'Confirmar reemplazo' : 'Guardar en calendario' }}
+            </button>
+            <button type="button" class="btn btn-secondary" (click)="startFirstWeek()" [disabled]="!firstWeekSession() || !!firstWeekReplacement()">
+              <app-icon name="play" />Empezar primera rutina
+            </button>
+          </div>
+          <div class="actions first-use-links">
+            @if (firstWeekReplacement()) {
+              <button type="button" class="link" (click)="firstWeekReplacement.set(null)">Cancelar reemplazo</button>
+            } @else {
+              <button type="button" class="link" (click)="openSetup()">Volver al perfil</button>
+              <button type="button" class="link" (click)="skipFirstUse()">Ir a Inicio</button>
+            }
+          </div>
+        </section>
+      }
+
       @case ('home') {
         <section class="page" aria-labelledby="home-title">
-          <header class="page-head">
-            <p class="eyebrow">{{ todayLabel }}</p>
-            <h1 id="home-title">Hola, {{ store.profile().name }}</h1>
-            <p class="lead hide-mobile">Tu espacio para planificar, registrar cada serie y ver cómo avanzás.</p>
-          </header>
+          @if (brand.features.homeOverview) {
+            <header class="page-head">
+              <p class="eyebrow">{{ todayLabel }}</p>
+              <h1 id="home-title">Hola, {{ store.profile().name }}</h1>
+              <p class="lead hide-mobile">Tu espacio para planificar, registrar cada serie y ver cómo avanzás.</p>
+              <div class="actions progress-shortcuts">
+                @if (!store.activeWorkout()) {
+                  <button type="button" class="btn btn-secondary" (click)="startFreeWorkout()"><app-icon name="play" />Entrenamiento rápido</button>
+                }
+                <button type="button" class="btn btn-secondary" (click)="openWeightProgress()"><app-icon name="chart" />Registrar peso</button>
+              </div>
+            </header>
+          } @else {
+            <h1 id="home-title" class="sr-only">Mi espacio</h1>
+          }
 
+          @if (sync.account()) { <app-training-inbox (review)="reviewTraining($event)" /> }
           @if (store.activeWorkout(); as active) {
             <article class="resume-card">
               <div class="session-ring" aria-hidden="true">
@@ -79,15 +182,42 @@
                 <h2>{{ active.routineName }}</h2>
                 <p class="tabular">{{ completedSets() }} de {{ active.sets.length }} series · {{ clock(elapsed()) }}</p>
               </div>
-              <button type="button" class="btn btn-primary" (click)="navigate('workout')">Continuar <app-icon name="arrow" /></button>
+              <button type="button" class="btn btn-primary" (click)="navigate('workout')">Continuar sesión <app-icon name="arrow" /></button>
             </article>
-          }
-
-          @if (suggestedRoutine(); as routine) {
-            <article class="hero">
+          } @else if (finishedToday(); as done) {
+            <article class="card rest-day">
+              <div>
+                <p class="eyebrow">{{ done.partial ? 'Sesión parcial' : 'Listo por hoy' }}</p>
+                <h2>{{ done.routineName }}</h2>
+                <p>{{ done.sets.length }} series · {{ duration(done) }} min</p>
+                @if (nextPlanned(); as next) {
+                  <p class="muted">Próxima sesión · {{ dateLabel(next.date, { weekday:'long', day:'numeric' }) }} · {{ next.routine.name }}</p>
+                }
+              </div>
+              <div class="actions">
+                <button type="button" class="btn btn-primary" (click)="openSavedWorkout(done)">Ver resumen</button>
+                @if (routine(done.routineId); as repeat) {
+                  <button type="button" class="btn btn-secondary" (click)="start(repeat)">Entrenar otra vez</button>
+                }
+              </div>
+            </article>
+          } @else if (todayPlan() === 'rest') {
+            <article class="card rest-day">
+              <div>
+                <h2>Hoy descansás</h2>
+                @if (nextPlanned(); as next) {
+                  <p class="muted">Próximo entrenamiento: {{ dateLabel(next.date, { weekday: 'long', day: 'numeric', month: 'long' }) }} · {{ next.routine.name }}</p>
+                } @else {
+                  <p class="muted">Todavía no hay otro entrenamiento agendado.</p>
+                }
+              </div>
+              <button type="button" class="btn btn-primary" (click)="viewCalendarDate(nextPlanned()?.date)">Ver calendario</button>
+            </article>
+          } @else if (suggestedRoutine(); as routine) {
+            <article class="hero" [class.hero-cover]="!brand.features.homeOverview">
               <img class="hero-img" [src]="brand.photos.hero" alt="" width="1400" height="820">
               <div class="hero-body">
-                <p class="eyebrow">{{ todayPlan() === 'routine' ? 'Hoy te toca' : todayPlan() === 'rest' ? 'Hoy descansás · Si querés, entrená igual' : 'Rutina para empezar' }}</p>
+                <p class="eyebrow">{{ todayPlan() === 'routine' ? 'Hoy te toca' : 'Rutina para empezar' }}</p>
                 <h2>{{ routine.name }}</h2>
                 <p>{{ routine.description }}</p>
                 <ul class="meta-list">
@@ -96,11 +226,17 @@
                   <li><app-icon name="target" />{{ routine.level }}</li>
                 </ul>
                 <div class="actions">
-                  <button type="button" class="btn btn-primary" (click)="start(routine)"><app-icon name="play" />{{ store.activeWorkout() ? 'Ir a la sesión' : 'Empezar' }}</button>
+                  <button type="button" class="btn btn-primary" (click)="start(routine)"><app-icon name="play" />Empezar</button>
                   <button type="button" class="btn btn-outline-light" (click)="openRoutine(routine)">Ver rutina</button>
                 </div>
               </div>
             </article>
+          }
+
+          @if (!brand.features.homeOverview && !store.activeWorkout()) {
+            <div class="actions">
+              <button type="button" class="btn btn-secondary" (click)="startFreeWorkout()"><app-icon name="play" />Entrenamiento rápido</button>
+            </div>
           }
 
           @if (!hasAnyPlan()) {
@@ -108,7 +244,7 @@
               <div><h2 id="plan-card-title">Armá tu semana en un toque</h2>
                 <p class="muted small">Con {{ store.profile().weeklyGoal }} {{ store.profile().weeklyGoal === 1 ? 'día' : 'días' }} en {{ placeLabels[store.profile().place].toLowerCase() }}: {{ planSummary(suggestedPlan()) }}.</p></div>
               <div class="actions">
-                <button type="button" class="btn btn-primary" (click)="suggestPlan()">Usar esta semana</button>
+                <button type="button" class="btn btn-secondary" (click)="suggestPlan()">Usar esta semana</button>
                 <button type="button" class="btn btn-secondary" (click)="calendarMode.set('week'); navigate('calendar')">Armarla yo</button>
               </div>
             </article>
@@ -120,6 +256,7 @@
             <button type="button" class="quick" (click)="navigate('library')"><app-icon name="book" /><span><strong>Biblioteca</strong><small>Técnica de cada ejercicio</small></span></button>
           </div>
 
+          @if (brand.features.homeOverview) {
           <div class="grid-2">
             <article class="card" aria-labelledby="week-title">
               <div class="card-head">
@@ -165,6 +302,7 @@
               }
             </article>
           </div>
+          }
         </section>
       }
 
@@ -201,13 +339,31 @@
                     (click)="openExerciseSheet(item, 'routine', exerciseButton)">
                     <span class="plan-thumb"><app-exercise-thumb [exercise]="item" /><span class="plan-index tabular" aria-hidden="true">{{ i + 1 }}</span></span>
                     <span class="plan-name"><strong>{{ item.name }}</strong><small>{{ item.muscle }} · {{ item.equipment }}{{ exerciseMedia[item.id] ? ' · Animación' : '' }}</small><span class="plan-technique">Cómo hacerlo</span></span>
-                    <span class="plan-numbers tabular">{{ entry.sets }} × {{ entry.durationSeconds === undefined ? entry.reps : durationLabel(entry.durationSeconds) }}<small>{{ entry.durationSeconds === undefined ? (entry.weight ? fmt(entry.weight) + ' kg' : 'sin carga') + ' · ' : '' }}{{ entry.restSeconds }} s de descanso</small></span>
+                    <span class="plan-numbers tabular">
+                      {{ entry.sets }} × {{ entry.durationSeconds === undefined ? entry.reps : durationLabel(entry.durationSeconds) }}
+                      <small>{{ entry.restSeconds }} s de descanso</small>
+                      @if (entry.durationSeconds === undefined) {
+                        <small>Carga prevista: {{ routineLoad(item.equipment, entry.weight) }}</small>
+                        @let previousLoad = routinePreviousLoads().get(item.id) ?? null;
+                        @if (previousLoad !== null) {
+                          <small>Carga anterior: {{ routineLoad(item.equipment, previousLoad) }}</small>
+                        }
+                      }
+                    </span>
                     <app-icon name="chevron" />
                   </button>
+                  <div class="plan-actions">
+                    @if (routine.custom && entry.durationSeconds === undefined) {
+                      <button type="button" class="link" [id]="'edit-load-' + item.id"
+                        [attr.aria-label]="'Editar carga inicial de ' + item.name" (click)="editRoutine(routine, item.id)"><app-icon name="edit" />Editar carga inicial</button>
+                    }
+                    <button #progressButton type="button" class="link" aria-haspopup="dialog" [attr.aria-label]="'Ver evolución de ' + item.name"
+                      (click)="openExerciseSheet(item, 'routine', progressButton, 'progress')"><app-icon name="chart" />Ver evolución</button>
+                  </div>
                 </li>
               }
             </ol>
-            @if (!routine.custom) { <p class="muted small note">Las cargas de las plantillas empiezan en 0: anotá tu carga real al registrar cada serie.</p> }
+            <p class="muted small note">Empezá la rutina para registrar lo que hiciste en cada serie. Al terminar y guardar, aparece en Evolución.</p>
             <div class="danger-zone">
               <button type="button" class="btn btn-danger-ghost" (click)="confirmation.set('delete')"><app-icon name="trash" />Eliminar rutina</button>
             </div>
@@ -229,11 +385,11 @@
               </div>
               <button type="button" class="btn btn-primary" (click)="editRoutine(null)"><app-icon name="plus" />Crear rutina</button>
             </header>
-            <app-training-program (started)="navigate('workout')" (exerciseRequested)="openExerciseSheet($event.exercise,'program',$event.trigger)" />
             <div class="routine-search">
               <label for="routine-search">Buscá una rutina</label>
               <div class="search"><app-icon name="search" /><input id="routine-search" type="search" [(ngModel)]="routineSearch" maxlength="100" placeholder="Nombre, ejercicio o equipo" autocomplete="off"></div>
             </div>
+            <app-training-program (started)="navigate('workout')" (exerciseRequested)="openExerciseSheet($event.exercise,'program',$event.trigger)" />
             <div class="chips" role="group" aria-label="Filtrar rutinas">
               @for (filter of routineFilters; track filter) {
                 <button type="button" class="chip" [class.is-active]="routineFilter === filter" [attr.aria-pressed]="routineFilter === filter" (click)="routineFilter = filter">{{ filter }}</button>
@@ -265,7 +421,7 @@
 
       @case ('editor') {
         <section class="page">
-          <app-routine-editor [routine]="editingRoutine" [copySourceName]="copySourceName" (saved)="routineSaved()" (cancelled)="navigate('routines')" (accountRequested)="navigate('profile')" />
+          <app-routine-editor [routine]="editingRoutine" [copySourceName]="copySourceName" [loadExerciseId]="editingLoadFor" (saved)="routineSaved()" (cancelled)="closeRoutineEditor()" (accountRequested)="navigate('profile')" />
         </section>
       }
 
@@ -287,13 +443,49 @@
               </div>
               <dl class="workout-stats">
                 <div><dt>Tiempo</dt><dd class="tabular">{{ clock(elapsed()) }}</dd></div>
-                <div><dt>Series</dt><dd class="tabular">{{ completedSets() }}/{{ active.sets.length }}</dd></div>
               </dl>
             </header>
-            <div class="meter meter-dark" role="progressbar" aria-label="Series completadas" aria-valuemin="0"
-              [attr.aria-valuemax]="active.sets.length" [attr.aria-valuenow]="completedSets()">
-              <span [style.width.%]="completedSets() / active.sets.length * 100"></span>
+            <div class="workout-save">
+              <p class="tabular" aria-live="polite"><strong>{{ completedSets() }}/{{ active.sets.length }}</strong> <span>series completas</span></p>
+              <button type="button" class="btn btn-primary" [disabled]="!active.sets.length" (click)="finish()"><app-icon name="check" />Terminar y guardar</button>
             </div>
+            @if (active.sets.length) {
+              <div class="meter meter-dark" role="progressbar" aria-label="Series completadas" aria-valuemin="0"
+                [attr.aria-valuemax]="active.sets.length" [attr.aria-valuenow]="completedSets()">
+                <span [style.width.%]="sessionPercent()"></span>
+              </div>
+              <div class="actions">
+                <button type="button" class="btn btn-outline-light" (click)="openProgressChat()"><app-icon name="chat" />Registrar por chat</button>
+                @if (active.routineId === freeWorkoutId && !freePickerOpen()) {
+                  <button type="button" id="free-exercise-open" class="btn btn-outline-light" (click)="openFreeExercisePicker()"><app-icon name="plus" />Agregar ejercicio</button>
+                }
+              </div>
+            }
+            @if (active.routineId === freeWorkoutId && (!active.sets.length || freePickerOpen())) {
+              <section class="free-picker" aria-labelledby="free-exercise-title">
+                <h2 id="free-exercise-title">Agregá un ejercicio</h2>
+                <label class="field"><span>Buscar por nombre, músculo o equipo</span>
+                  <input id="free-exercise-search" type="search" placeholder="Buscar ejercicios" maxlength="100" autocomplete="off"
+                    [ngModel]="freeExerciseQuery()" (ngModelChange)="freeExerciseQuery.set($event)">
+                </label>
+                @if (active.sets.length) {
+                  <button type="button" class="link link-light" (click)="closeFreeExercisePicker()">Cerrar selector</button>
+                }
+                <ul class="swap-list free-exercises" aria-label="Ejercicios disponibles">
+                  @for (item of freeExerciseOptions(); track item.id) {
+                    <li>
+                      <button type="button" class="swap-item" (click)="addFreeExercise(item.id)">
+                        <app-exercise-thumb [exercise]="item" />
+                        <span class="swap-text"><strong>{{ item.name }}</strong><small>{{ item.muscle }} · {{ item.equipment }}</small></span>
+                        <app-icon name="plus" />
+                      </button>
+                    </li>
+                  } @empty {
+                    <li class="muted" role="status">No hay ejercicios disponibles con esa búsqueda.</li>
+                  }
+                </ul>
+              </section>
+            }
 
             @if (restSeconds() > 0) {
               <div class="rest-bar" role="timer" aria-label="Descanso">
@@ -304,15 +496,17 @@
               </div>
             }
 
-            <div class="session-view" role="group" aria-label="Vista de la sesión">
-              <button type="button" class="btn btn-small btn-outline-light" [attr.aria-pressed]="sessionView()==='list'" (click)="setSessionView('list')">Lista de ejercicios</button>
-              <button type="button" class="btn btn-small btn-outline-light" [attr.aria-pressed]="sessionView()==='focus'" (click)="setSessionView('focus')">Un ejercicio a la vez</button>
-            </div>
-            @if(sessionView()==='focus'){
+            @if (active.sets.length) {
+              <div class="session-view" role="group" aria-label="Vista de la sesión">
+                <button type="button" class="btn btn-small btn-outline-light" [attr.aria-pressed]="sessionView()==='list'" (click)="setSessionView('list')">Lista de ejercicios</button>
+                <button type="button" class="btn btn-small btn-outline-light" [attr.aria-pressed]="sessionView()==='focus'" (click)="setSessionView('focus')">Un ejercicio a la vez</button>
+              </div>
+            }
+            @if(active.sets.length && sessionView()==='focus'){
               <nav class="focus-nav" tabindex="-1" aria-label="Elegir ejercicio de la sesión">
-                <button type="button" class="btn btn-small btn-outline-light" [disabled]="focusedIndex()===0" (click)="focusExercise(focusedIndex()-1)">Anterior</button>
+                <button type="button" class="btn btn-small btn-outline-light" aria-label="Ejercicio anterior" [disabled]="focusedIndex()===0" (click)="focusExercise(focusedIndex()-1)"><app-icon name="left" /><span>Anterior</span></button>
                 <label><span class="sr-only">Ejercicio actual</span><select [value]="focusedIndex()" (change)="focusExercise(+$any($event.target).value)">@for(g of workoutGroups();track g.id;let i=$index){<option [value]="i">{{i+1}} de {{workoutGroups().length}} · {{g.exercise.name}}</option>}</select></label>
-                <button type="button" class="btn btn-small btn-outline-light" [disabled]="focusedIndex()===workoutGroups().length-1" (click)="focusExercise(focusedIndex()+1)">Siguiente</button>
+                <button type="button" class="btn btn-small btn-outline-light" aria-label="Ejercicio siguiente" [disabled]="focusedIndex()===workoutGroups().length-1" (click)="focusExercise(focusedIndex()+1)"><span>Siguiente</span><app-icon name="chevron" /></button>
               </nav>
             }
             @for (group of visibleWorkoutGroups(); track group.id) {
@@ -328,23 +522,19 @@
                       [attr.aria-label]="'Cambiar ' + group.exercise.name + ' por otro ejercicio'" (click)="openSubstitute(group.exercise, swapButton)"><app-icon name="swap" /><span>Cambiar</span></button>
                   }
                 </header>
-                @if(sessionView()==='focus'){
-                  <dl class="focus-metrics"><div><dt>Series</dt><dd>{{group.sets.length}}</dd></div><div><dt>{{group.sets[0].set.durationSeconds===undefined?'Repeticiones':'Tiempo por serie'}}</dt><dd>{{group.sets[0].set.durationSeconds===undefined?group.sets[0].set.reps:durationLabel(group.sets[0].set.durationSeconds!)}}</dd></div><div><dt>Descanso</dt><dd>{{routineEntry(group.id)?.restSeconds??60}} s</dd></div></dl>
-                  @if(exerciseMedia[group.id];as media){<app-exercise-demonstration [media]="media" [captionId]="'focus-caption-'+group.id" />}
-                }
-                @if (suggestionFor(group.id); as suggestion) {
-                  <div class="suggestion" [class.is-keep]="suggestion.kind === 'mantener'">
-                    <app-icon [name]="suggestion.kind === 'mantener' ? 'info' : 'chart'" />
-                    <p>{{ suggestion.reason }}</p>
-                    @if (suggestion.kind !== 'mantener' && !suggestionApplied(group.id, suggestion)) {
-                      <button type="button" class="btn btn-small btn-primary" (click)="applySuggestion(group.id, suggestion)">{{ suggestion.kind === 'mas-reps' ? suggestion.value + ' reps' : fmt(suggestion.value) + ' kg' }}</button>
+                @let hasInitialLoad = group.sets[0].set.durationSeconds === undefined && group.initialLoad !== undefined;
+                @if (hasInitialLoad || sessionView() === 'focus') {
+                  <p class="load-hint">
+                    @if (hasInitialLoad) {
+                      {{ active.routineId.startsWith('asignada-') ? 'Indicado por tu profe' : 'Carga inicial de la rutina' }} · {{ routineLoad(group.exercise.equipment, group.initialLoad!).toLocaleLowerCase('es') }}.
+                      @if (active.routineId.startsWith('asignada-')) { Anotá la carga que usaste. }
                     }
-                  </div>
+                    @if (sessionView() === 'focus') { Descanso: {{ routineEntry(group.id)?.restSeconds ?? 60 }} s. }
+                  </p>
                 }
-                @if (group.sets[0].set.durationSeconds === undefined) { @if (loadAction(group.exercise.equipment); as hint) { <p class="load-hint">{{ hint }}</p> } }
                 <table class="sets-table">
                   <caption class="sr-only">Series de {{ group.exercise.name }}</caption>
-                  <thead><tr><th scope="col">Serie</th><th scope="col">Anterior</th><th scope="col">{{ group.sets[0].set.durationSeconds === undefined ? 'Kg' : 'Min' }}</th><th scope="col">{{ group.sets[0].set.durationSeconds === undefined ? 'Reps' : 'Seg' }}</th><th scope="col"><span class="sr-only">Estado</span></th></tr></thead>
+                  <thead><tr><th scope="col">Serie</th><th scope="col">Anterior</th><th scope="col">{{ group.sets[0].set.durationSeconds !== undefined ? 'Min' : isBodyweight(group.exercise.equipment) ? 'Lastre (kg)' : 'Kg' }}</th><th scope="col">{{ group.sets[0].set.durationSeconds === undefined ? 'Reps' : 'Seg' }}</th><th scope="col"><span class="sr-only">Estado</span></th></tr></thead>
                   <tbody>
                     @for (row of group.sets; track row.index) {
                       <tr [class.is-done]="row.set.completed">
@@ -354,7 +544,7 @@
                           <td><input #minutesInput type="number" inputmode="numeric" min="0" max="600" step="1" [value]="minutesPart(row.set.durationSeconds)" (change)="updateDuration(row.index, 'minutes', minutesInput.value, $event)" (focus)="minutesInput.select()" [attr.aria-label]="'Minutos, serie ' + row.set.setNumber + ' de ' + group.exercise.name"></td>
                           <td><input #secondsInput type="number" inputmode="numeric" min="0" max="59" step="1" [value]="secondsPart(row.set.durationSeconds)" (change)="updateDuration(row.index, 'seconds', secondsInput.value, $event)" (focus)="secondsInput.select()" [attr.aria-label]="'Segundos, serie ' + row.set.setNumber + ' de ' + group.exercise.name"></td>
                         } @else {
-                        <td><input #weightInput type="number" inputmode="decimal" min="0" max="2000" step="0.5" [value]="row.set.weight"
+                        <td><input #weightInput type="number" inputmode="decimal" min="0" max="2000" step="any" [value]="row.set.weight"
                           (change)="updateSet(row.index, 'weight', weightInput.value, $event)" (focus)="weightInput.select()"
                           [attr.aria-label]="'Carga en kg' + (loadHint(group.exercise.equipment) ? ' ' + loadHint(group.exercise.equipment) : '') + ', serie ' + row.set.setNumber + ' de ' + group.exercise.name"></td>
                         <td><input #repsInput type="number" inputmode="numeric" min="1" max="999" step="1" [value]="row.set.reps"
@@ -385,6 +575,16 @@
                     }
                   </tbody>
                 </table>
+                @if (group.sets[0].set.durationSeconds === undefined) { @if (loadAction(group.exercise.equipment); as hint) { <p class="load-hint">{{ hint }}</p> } }
+                @if (suggestionFor(group.id); as suggestion) {
+                  <div class="suggestion" [class.is-keep]="suggestion.kind === 'mantener'">
+                    <app-icon [name]="suggestion.kind === 'mantener' ? 'info' : 'chart'" />
+                    <p>{{ suggestion.reason }}</p>
+                    @if (suggestion.kind !== 'mantener' && !suggestionApplied(group.id, suggestion)) {
+                      <button type="button" class="btn btn-small btn-primary" (click)="applySuggestion(group.id, suggestion)">{{ suggestion.kind === 'mas-reps' ? suggestion.value + ' reps' : fmt(suggestion.value) + ' kg' }}</button>
+                    }
+                  </div>
+                }
                 @if (group.comment; as target) {
                   <!-- Fuera de la tabla: completar una serie no mueve las filas que se están tocando. -->
                   <div class="note-add-row">
@@ -401,20 +601,24 @@
                 <div class="set-controls">
                   <button type="button" class="btn btn-small btn-outline-light" (click)="addSet(group.id)"><app-icon name="plus" />Agregar serie</button>
                   @if (group.sets.length > 1) { <button type="button" class="link link-light" (click)="removeLastSet(group.sets)">Quitar la última</button> }
+                  <button #techniqueButton type="button" class="link link-light" aria-haspopup="dialog"
+                    [attr.aria-label]="'Ver técnica de ' + group.exercise.name"
+                    (click)="openExerciseSheet(group.exercise, 'session', techniqueButton, 'instructions')">Ver técnica</button>
                 </div>
                 @if (swapUndo(); as undo) {
                   @if (undo.toId === group.id) {
-                    <!-- Deshacer el cambio sin depender del reloj del aviso. Va al pie: al desaparecer no mueve las series. -->
-                    <button type="button" class="link link-light swap-undo" (click)="undoSubstitute()"><app-icon name="left" />Volver a {{ undo.fromName }}</button>
+                    <div class="swap-result">
+                      <span>Reemplaza a {{ undo.fromName }}.</span>
+                      <button type="button" class="link link-light" (click)="undoSubstitute()">Deshacer</button>
+                    </div>
                   }
                 }
               </article>
             }
 
             <footer class="workout-foot">
-              <label class="field notes-field"><span>Notas de la sesión <small>(opcional)</small></span>
+              <label class="field notes-field"><span>Notas privadas de la sesión <small>(opcional)</small></span>
                 <textarea #notesInput rows="2" maxlength="4000" [value]="active.notes ?? ''" (change)="store.setNotes(notesInput.value)" placeholder="Cómo te sentiste, qué ajustar la próxima vez"></textarea></label>
-              <button type="button" class="btn btn-primary btn-wide" (click)="finish()"><app-icon name="check" />Terminar y guardar</button>
               <button type="button" class="btn btn-danger-ghost-dark" (click)="confirmation.set('discard')">Descartar sesión</button>
               <p class="small">Se guardan sólo las series marcadas como completas.</p>
             </footer>
@@ -444,40 +648,54 @@
             <button type="button" [class.is-active]="calendarMode() === 'month'" [attr.aria-pressed]="calendarMode() === 'month'" (click)="calendarMode.set('month')">Mes</button>
           </div>
 
-          @if (calendarMode() === 'week') {
-            <article class="card" aria-labelledby="weekly-title">
-              <div class="card-head"><h2 id="weekly-title">Tu semana tipo</h2></div>
-              <p class="muted small">Elegí qué hacés cada día. Se repite todas las semanas.</p>
-              <div class="plan-suggest">
-                <p class="small"><strong>Sugerida para vos</strong> · {{ store.profile().weeklyGoal }} {{ store.profile().weeklyGoal === 1 ? 'día' : 'días' }}, {{ placeLabels[store.profile().place].toLowerCase() }}<br><span class="muted">{{ planSummary(suggestedPlan()) }}</span></p>
-                @if (planReplaceAsk()) {
-                  <div class="actions"><button type="button" class="btn btn-small btn-primary" (click)="suggestPlan()">Reemplazar mi semana</button><button type="button" class="btn btn-small btn-secondary" (click)="planReplaceAsk.set(false)">Cancelar</button></div>
-                } @else {
-                  <button type="button" class="btn btn-small btn-secondary" (click)="suggestPlan()"><app-icon name="target" />Usar sugerida</button>
-                }
+          <ng-template #scheduleFields>
+            <form class="card schedule-form" (ngSubmit)="saveSchedule()" aria-labelledby="schedule-form-title">
+              <h2 id="schedule-form-title">{{ repeatWeekly ? 'Rutina fija semanal' : 'Cambiar el ' + dateLabel(calendarDate || selectedDate(), { weekday: 'long', day: 'numeric', month: 'long' }) }}</h2>
+              <div class="segmented schedule-mode" role="group" aria-label="Frecuencia">
+                <button type="button" [class.is-active]="!repeatWeekly" [attr.aria-pressed]="!repeatWeekly" (click)="repeatWeekly=false; repeatBaseline=null">Solo esta fecha</button>
+                <button type="button" [class.is-active]="repeatWeekly" [attr.aria-pressed]="repeatWeekly" (click)="repeatWeekly=true">Todas las semanas</button>
               </div>
-              <p class="muted small">Se basa en los días y el lugar de tu perfil. Cambialos en <button type="button" class="link link-inline" (click)="navigate('profile')">Perfil</button>.</p>
-              <ul class="weekly-plan">
-                @for (name of weekdayNames; track name; let i = $index) {
-                  <li>
-                    <label class="weekly-row" [for]="'weekday-' + i">
-                      <span class="weekly-day">{{ name }}</span>
-                      <select [id]="'weekday-' + i" [value]="store.weeklyPlan()[i] ?? ''" (change)="setWeekday(i, $any($event.target).value)"
-                        [class.is-rest]="!store.weeklyPlan()[i]">
-                        <option value="">Descanso</option>
-                        @for (routine of store.routines(); track routine.id) { <option [value]="routine.id" [selected]="store.weeklyPlan()[i] === routine.id">{{ routine.name }}</option> }
-                      </select>
-                    </label>
-                  </li>
+              @if (repeatWeekly) { <p class="muted small">Se repite desde hoy. Elegí una rutina y los días.</p> }
+              @else { <p class="muted small">El cambio se aplica solo a la fecha elegida.</p> }
+              <div class="form-grid">
+                @if (!repeatWeekly) { <label class="field"><span>Fecha</span><input id="schedule-date" type="date" name="calendarDate" [(ngModel)]="calendarDate" required></label> }
+                <label class="field"><span>{{repeatWeekly ? 'Rutina' : 'Ese día'}}</span>
+                  <select name="calendarRoutine" [(ngModel)]="calendarRoutine" (ngModelChange)="repeatBaseline=null">
+                    <option value="">{{repeatWeekly ? 'Elegí una rutina' : 'Descanso'}}</option>
+                    @for (routine of store.routines(); track routine.id) { <option [value]="routine.id">{{ routine.name }}</option> }
+                  </select>
+                </label>
+              </div>
+              <div class="actions">
+                @if (repeatWeekly) {
+                  <fieldset class="repeat-week">
+                    <legend>Días de entrenamiento</legend>
+                    @for (day of weekdayNames; track day; let i=$index) {
+                      <label><input type="checkbox" [checked]="repeatDays.includes(i)" (change)="toggleRepeatDay(i)">{{ day }}</label>
+                    }
+                  </fieldset>
+                  <div class="repeat-review small">
+                    @for (day of repeatDays; track day) {
+                      <p>{{ weekdayNames[day] }} · {{ routine(store.weeklyPlan()[day] ?? '')?.name ?? 'Descanso' }} → {{ routine(calendarRoutine)?.name ?? 'Elegí una rutina' }}</p>
+                    }
+                    @for (entry of repeatExceptions(); track entry.id) {
+                      <p>Se mantiene el {{ dateLabel(entry.date,{day:'numeric',month:'short'}) }} · {{ planned(entry.date) || 'Descanso' }}</p>
+                    }
+                    @if (repeatBaseline) { <strong role="status">Confirmá el reemplazo de los días seleccionados.</strong> }
+                  </div>
                 }
-              </ul>
-            </article>
+                <button type="submit" class="btn btn-primary" [disabled]="repeatWeekly && (!calendarRoutine || !repeatDays.length)">{{ repeatWeekly ? (repeatBaseline ? 'Confirmar días' : 'Guardar rutina semanal') : 'Guardar' }}</button>
+                <button type="button" class="btn btn-secondary" (click)="closeSchedule()">Cancelar</button>
+              </div>
+            </form>
+          </ng-template>
 
+          @if (calendarMode() === 'week') {
             <div class="week-nav">
-              <button type="button" class="icon-button" (click)="weekOffset.set(weekOffset() - 1)" aria-label="Semana anterior"><app-icon name="left" /></button>
+              <button type="button" class="icon-button" (click)="weekStep(weekOffset() - 1)" aria-label="Semana anterior"><app-icon name="left" /></button>
               <p class="strong" aria-live="polite">{{ weekLabel }}</p>
-              <button type="button" class="icon-button" (click)="weekOffset.set(weekOffset() + 1)" aria-label="Semana siguiente"><app-icon name="chevron" /></button>
-              @if (weekOffset() !== 0) { <button type="button" class="link" (click)="weekOffset.set(0)">Hoy</button> }
+              <button type="button" class="icon-button" (click)="weekStep(weekOffset() + 1)" aria-label="Semana siguiente"><app-icon name="chevron" /></button>
+              @if (weekOffset() !== 0) { <button type="button" class="link" (click)="weekStep(0)">Hoy</button> }
             </div>
             <ol class="day-list">
               @for (date of weeks(); track date) {
@@ -489,23 +707,60 @@
                   <div class="day-body">
                     @if (planned(date)) { <p class="strong">{{ planned(date) }}</p> } @else { <p class="muted">Descanso</p> }
                     @if (scheduled(date)) { <p class="badge badge-outline">Solo este día</p> }
-                    @if (doneOn(date)) { <p class="badge"><app-icon name="check" />Entrenaste</p> }
+                    @if (doneOn(date)) {
+                      @for (w of workoutsOn(date); track w.id) {
+                        <p class="small"><strong>{{ w.partial ? 'Parcial' : 'Entrenaste' }}</strong> · {{ w.routineName }}</p>
+                      }
+                    }
                     @else if (date === today) { <p class="badge badge-soft">Hoy</p> }
                   </div>
                   <div class="day-actions">
                     @if (date === today && plannedRoutine(date); as todayRoutine) {
                       <button type="button" class="btn btn-small btn-primary" (click)="start(todayRoutine)">Empezar</button>
                     }
-                    <button type="button" class="icon-button icon-button-outline" (click)="openSchedule(date)" title="Cambiar este día"
+                    <button type="button" class="icon-button icon-button-outline" [id]="'calendar-edit-' + date" (click)="openSchedule(date)" title="Cambiar este día"
+                      [attr.aria-expanded]="calendarForm && date === selectedDate()"
                       [attr.aria-label]="'Cambiar el ' + dateLabel(date, { weekday: 'long', day: 'numeric', month: 'long' })"><app-icon name="edit" /></button>
                     @if (scheduled(date)) {
                       <button type="button" class="icon-button" (click)="removeSchedule(date)"
                         [attr.aria-label]="'Volver a la semana tipo el ' + dateLabel(date, { weekday: 'long', day: 'numeric', month: 'long' })" title="Volver a la semana tipo"><app-icon name="close" /></button>
                     }
                   </div>
+                  @if (calendarForm && date === selectedDate()) {
+                    <div class="day-edit"><ng-container [ngTemplateOutlet]="scheduleFields" /></div>
+                  }
                 </li>
               }
             </ol>
+            <details class="card weekly-settings">
+              <summary>Editar semana tipo</summary>
+              <div class="weekly-settings-body">
+                <p class="muted small">Elegí qué hacés cada día. Se repite todas las semanas.</p>
+                <div class="plan-suggest">
+                  <p class="small"><strong>Sugerida para vos</strong> · {{ store.profile().weeklyGoal }} {{ store.profile().weeklyGoal === 1 ? 'día' : 'días' }}, {{ placeLabels[store.profile().place].toLowerCase() }}<br><span class="muted">{{ planSummary(suggestedPlan()) }}</span></p>
+                  @if (planReplaceAsk()) {
+                    <div class="actions"><button type="button" class="btn btn-small btn-primary" (click)="suggestPlan()">Reemplazar mi semana</button><button type="button" class="btn btn-small btn-secondary" (click)="planReplaceAsk.set(false)">Cancelar</button></div>
+                  } @else {
+                    <button type="button" class="btn btn-small btn-secondary" (click)="suggestPlan()"><app-icon name="target" />Usar sugerida</button>
+                  }
+                </div>
+                <p class="muted small">Se basa en los días y el lugar de tu perfil. Cambialos en <button type="button" class="link link-inline" (click)="navigate('profile')">Perfil</button>.</p>
+                <ul class="weekly-plan">
+                  @for (name of weekdayNames; track name; let i = $index) {
+                    <li>
+                      <label class="weekly-row" [for]="'weekday-' + i">
+                        <span class="weekly-day">{{ name }}</span>
+                        <select [id]="'weekday-' + i" [value]="store.weeklyPlan()[i] ?? ''" (change)="setWeekday(i, $any($event.target).value)"
+                          [class.is-rest]="!store.weeklyPlan()[i]">
+                          <option value="">Descanso</option>
+                          @for (routine of store.routines(); track routine.id) { <option [value]="routine.id" [selected]="store.weeklyPlan()[i] === routine.id">{{ routine.name }}</option> }
+                        </select>
+                      </label>
+                    </li>
+                  }
+                </ul>
+              </div>
+            </details>
           } @else {
             <div class="week-nav">
               <button type="button" class="icon-button" (click)="monthStep(-1)" aria-label="Mes anterior"><app-icon name="left" /></button>
@@ -514,11 +769,11 @@
               @if (monthOffset() !== 0) { <button type="button" class="link" (click)="monthOffset.set(0); selectDate(today)">Hoy</button> }
             </div>
             <div class="card month-card">
-              <div class="month-grid" role="grid" aria-label="Días del mes">
+              <div class="month-grid" role="group" aria-label="Días del mes">
                 @for (name of weekdayNames; track name) { <span class="month-dow" aria-hidden="true">{{ name.charAt(0) }}</span> }
                 @for (date of monthCells(); track $index) {
                   @if (date) {
-                    <button type="button" class="month-day" role="gridcell"
+                    <button type="button" class="month-day"
                       [class.is-today]="date === today" [class.is-selected]="date === selectedDate()" [class.is-done]="doneOn(date)"
                       [class.is-planned]="!!plannedRoutine(date)" [class.is-override]="!!scheduled(date)"
                       [attr.aria-label]="dateLabel(date, { weekday: 'long', day: 'numeric', month: 'long' }) + ': ' + (doneOn(date) ? 'entrenaste' : planned(date) || 'descanso')"
@@ -546,8 +801,8 @@
                 <p class="muted small">{{ scheduled(selectedDate()) ? 'Marcaste este día como descanso.' : 'No hay nada planificado.' }}</p>
               }
               @for (workout of workoutsOn(selectedDate()); track workout.id) {
-                <button type="button" class="history-item compact" (click)="navigate('progress'); selectedHistory.set(workout)">
-                  <span><strong><app-icon name="check" /> {{ workout.routineName }}</strong><small>{{ workout.sets.length }} series · {{ fmt(volume(workout)) }} kg</small></span>
+                <button type="button" class="history-item compact" (click)="openSavedWorkout(workout)">
+                  <span><strong><app-icon name="check" /> {{ workout.routineName }}</strong><small>{{ workout.partial ? 'Parcial · ' : '' }}{{ workout.sets.length }} series · {{ fmt(volume(workout)) }} kg</small></span>
                   <app-icon name="chevron" />
                 </button>
               }
@@ -556,31 +811,12 @@
                   @if (plannedRoutine(selectedDate()); as routine) {
                     @if (selectedDate() === today) { <button type="button" class="btn btn-primary" (click)="start(routine)"><app-icon name="play" />Empezar</button> }
                   }
-                  <button type="button" class="btn btn-secondary" (click)="openSchedule(selectedDate())"><app-icon name="edit" />Cambiar este día</button>
+                  <button type="button" class="btn btn-secondary" [id]="'calendar-edit-' + selectedDate()" (click)="openSchedule(selectedDate())"><app-icon name="edit" />Cambiar este día</button>
                   @if (scheduled(selectedDate())) { <button type="button" class="btn btn-secondary" (click)="removeSchedule(selectedDate())">Volver a la semana tipo</button> }
                 </div>
               }
             </article>
-          }
-
-          @if (calendarForm) {
-            <form class="card schedule-form" (ngSubmit)="saveSchedule()" aria-labelledby="schedule-form-title">
-              <h2 id="schedule-form-title">Cambiar el {{ dateLabel(calendarDate, { weekday: 'long', day: 'numeric', month: 'long' }) }}</h2>
-              <p class="muted small">Solo cambia ese día. Tu semana tipo sigue igual.</p>
-              <div class="form-grid">
-                <label class="field"><span>Fecha</span><input type="date" name="calendarDate" [(ngModel)]="calendarDate" required></label>
-                <label class="field"><span>Ese día</span>
-                  <select name="calendarRoutine" [(ngModel)]="calendarRoutine">
-                    <option value="">Descanso</option>
-                    @for (routine of store.routines(); track routine.id) { <option [value]="routine.id">{{ routine.name }}</option> }
-                  </select>
-                </label>
-              </div>
-              <div class="actions">
-                <button type="submit" class="btn btn-primary">Guardar</button>
-                <button type="button" class="btn btn-secondary" (click)="calendarForm = false">Cancelar</button>
-              </div>
-            </form>
+            @if (calendarForm) { <ng-container [ngTemplateOutlet]="scheduleFields" /> }
           }
         </section>
       }
@@ -588,15 +824,19 @@
       @case ('progress') {
         @if (selectedHistory(); as workout) {
           <section class="page" aria-labelledby="session-title">
-            <button type="button" class="back" (click)="selectedHistory.set(null)"><app-icon name="left" />Mi progreso</button>
+            <button type="button" class="back" (click)="closeSavedWorkout()"><app-icon name="left" />Mi progreso</button>
             <header class="page-head">
               <p class="eyebrow">{{ sessionDate(workout) }}</p>
-              <h1 id="session-title">{{ workout.routineName }}</h1>
+              <h1 id="session-title" tabindex="-1">{{ workout.routineName }}</h1>
+            @if (workout.partial) { <p class="badge badge-soft">Sesión parcial</p> }
             </header>
+            @if (sync.account()) { <app-training-inbox [workout]="workout" /> }
+            @let recordedTime = timedSeconds(workout);
             <dl class="stat-tiles">
               <div><dt>Duración</dt><dd class="tabular">{{ duration(workout) }} <small>min</small></dd></div>
               <div><dt>Series completas</dt><dd class="tabular">{{ workout.sets.length }}</dd></div>
-              <div><dt>{{ volume(workout) || !timedSeconds(workout) ? 'Volumen' : 'Tiempo registrado' }}</dt><dd class="tabular">{{ volume(workout) || !timedSeconds(workout) ? fmt(volume(workout)) : durationLabel(timedSeconds(workout)) }} @if (volume(workout) || !timedSeconds(workout)) { <small>kg</small> }</dd></div>
+              @if (hasRepetitionSets(workout) || !recordedTime) { <div><dt>Volumen</dt><dd class="tabular">{{ fmt(volume(workout)) }} <small>kg</small></dd></div> }
+              @if (recordedTime) { <div><dt>Tiempo registrado</dt><dd class="tabular">{{ durationLabel(recordedTime) }}</dd></div> }
             </dl>
             @if (recordsFor(workout); as records) {
               @if (records.length) {
@@ -611,14 +851,30 @@
               }
             }
             @if (workout.notes) { <article class="card"><h2>Notas</h2><p class="notes-text">{{ workout.notes }}</p></article> }
-            <div class="actions"><button type="button" class="btn btn-primary" (click)="shareWorkout(workout)"><app-icon name="share" />Compartir</button></div>
+            <div class="actions">
+              <button type="button" class="btn btn-primary" (click)="shareWorkout(workout)"><app-icon name="share" />Compartir</button>
+              @if (workout.routineId === freeWorkoutId) {
+                <button type="button" class="btn btn-secondary" (click)="saveFreeWorkoutAsRoutine(workout)"><app-icon name="plus" />Guardar como rutina</button>
+              }
+            </div>
             <div class="card table-card">
               <table class="data-table">
                 <caption class="sr-only">Series registradas</caption>
                 <thead><tr><th scope="col">Ejercicio</th><th scope="col">Serie</th><th scope="col">Reps / tiempo</th><th scope="col">Kg</th>@if (historyHasTimes()) { <th scope="col">Hora</th> }</tr></thead>
                 <tbody>
                   @for (set of workout.sets; track $index; let i = $index) {
-                    <tr [class.has-note]="!!set.note"><th scope="row">{{ set.exerciseName }}</th><td class="tabular">{{ set.setNumber }}</td><td class="tabular">{{ set.durationSeconds === undefined ? set.reps : durationLabel(set.durationSeconds) }}</td><td class="tabular">{{ set.durationSeconds === undefined ? fmt(set.weight) : '—' }}</td>
+                    <tr [class.has-note]="!!set.note">
+                      <th scope="row">
+                        @if (historyFirstSets()[i] ? exercise(set.exerciseId) : undefined; as item) {
+                          <button #historyExercise type="button" class="link saved-exercise-link" aria-haspopup="dialog"
+                            [attr.aria-label]="'Ver evolución de ' + set.exerciseName" (click)="openExerciseSheet(item, 'history', historyExercise, 'progress')">
+                            {{ set.exerciseName }}
+                          </button>
+                        } @else { {{ set.exerciseName }} }
+                      </th>
+                      <td class="tabular">{{ set.setNumber }}</td>
+                      <td class="tabular">{{ set.durationSeconds === undefined ? set.reps : durationLabel(set.durationSeconds) }}</td>
+                      <td class="tabular">{{ set.durationSeconds === undefined ? fmt(set.weight) : '—' }}</td>
                       @if (historyHasTimes()) {
                         <td class="tabular set-time">
                           @if (set.completedAt) {
@@ -640,9 +896,34 @@
             <header class="page-head">
               <p class="eyebrow">Sesión a sesión</p>
               <h1 id="progress-title">Mi progreso</h1>
-              <p class="lead">Todo se calcula con las series que marcaste como completas.</p>
+              <p class="lead">Registrá tu peso y tus entrenamientos para ver cómo avanzás.</p>
+              <div class="actions progress-shortcuts">
+                <button type="button" class="btn btn-primary" id="open-weight-progress" (click)="openWeightProgress()">Registrar peso</button>
+                @if (store.activeWorkout()) {
+                  <button type="button" class="btn btn-secondary" (click)="navigate('workout')">Continuar entrenamiento</button>
+                } @else {
+                  <button type="button" class="btn btn-secondary" (click)="startFreeWorkout()">Registrar entrenamiento</button>
+                }
+                <button type="button" class="btn btn-secondary" (click)="showHistory()">Historial</button>
+                <button type="button" class="btn btn-secondary" id="open-progress-chat" (click)="openProgressChat()"><app-icon name="chat" />Coach IA</button>
+              </div>
             </header>
 
+            @let trends = monthProgress();
+            <article class="card trends" aria-labelledby="trend-title">
+              <h2 id="trend-title">Tu evolución en 4 semanas</h2>
+              <button type="button" class="trend" (click)="openWeightProgress('chart')">
+                <span>Peso corporal</span><strong>{{ trends.latest === undefined ? 'Registrar peso' : fmt(trends.latest) + ' kg' }}
+                @if (trends.change !== undefined) { · {{ trends.change > 0 ? '+' : '' }}{{ fmt(trends.change) }} kg }</strong><app-icon name="chevron"/>
+              </button>
+              @if (trends.latest !== undefined && trends.change === undefined) { <p class="muted small">Sumá otra medición en una fecha distinta para ver el cambio.</p> }
+              @for (item of trends.exercises; track item.exercise.id) {
+                <button type="button" #trend class="trend" (click)="openExerciseSheet(item.exercise, 'history', trend, 'progress')">
+                  <span>{{item.exercise.name}}<small>{{ isBodyweight(item.exercise.equipment) ? 'Lastre máximo' : 'Carga máxima' }} por sesión</small></span>
+                  <strong>{{ item.count > 1 ? fmt(item.first) + ' → ' : '' }}{{ fmt(item.last) }} kg</strong><app-icon name="chevron"/>
+                </button>
+              } @empty { <p class="muted small">Registrá series con repeticiones para comparar tus cargas. Tus favoritos aparecen primero.</p> }
+            </article>
             <dl class="stat-tiles">
               <div><dt>Entrenamientos</dt><dd class="tabular">{{ store.history().length }}</dd></div>
               <div><dt>Esta semana</dt><dd class="tabular">{{ weekCount() }} <small>de {{ store.profile().weeklyGoal }}</small></dd></div>
@@ -671,10 +952,11 @@
                 <div class="card-head"><h2 id="weight-title">Peso corporal</h2>
                   @if (store.profile().weight !== null) { <p class="strong tabular">{{ fmt(store.profile().weight!) }} kg</p> }
                 </div>
+                <button type="button" class="link weight-progress-link" (click)="openWeightProgress('chart')">Ver evolución <app-icon name="chevron" /></button>
                 <form class="weight-form" (ngSubmit)="addWeight()">
                   <label class="field"><span>Peso (kg)</span><input type="number" name="weightValue" [(ngModel)]="weightValue" min="1" max="500" step="0.1" inputmode="decimal" required></label>
                   <label class="field"><span>Fecha</span><input type="date" name="weightDate" [(ngModel)]="weightDate" required></label>
-                  <button type="submit" class="btn btn-primary">Guardar</button>
+                  <button type="submit" class="btn btn-primary">Guardar peso</button>
                 </form>
                 @if (weightError) { <p class="form-error" role="alert">{{ weightError }}</p> }
                 @if (recentWeights().length) {
@@ -688,35 +970,64 @@
             </div>
 
             <app-weekly-muscles />
-            <h2 class="section-title">Historial</h2>
-            @if (store.history().length) {
-              <ul class="history-list">
-                @for (workout of store.history(); track workout.id) {
-                  <li>
-                    <button type="button" class="history-item" (click)="selectedHistory.set(workout)">
-                      <span><strong>{{ workout.routineName }}</strong><small>{{ sessionDate(workout) }}</small></span>
-                      <span class="history-numbers tabular">{{ workout.sets.length }} series · {{ volume(workout) || !timedSeconds(workout) ? fmt(volume(workout)) + ' kg' : durationLabel(timedSeconds(workout)) }}</span>
-                      <app-icon name="chevron" />
-                    </button>
-                  </li>
-                }
-              </ul>
-            } @else {
-              <div class="empty card">
-                <app-icon name="chart" />
-                <p class="strong">Todavía no hay entrenamientos guardados.</p>
-                <p class="muted small">Terminá tu primera sesión y tu progreso empieza a aparecer acá.</p>
-                <button type="button" class="btn btn-primary" (click)="navigate('routines')">Elegir una rutina</button>
+            <section class="progress-history" aria-labelledby="progress-history-title">
+              <div class="progress-history-head">
+                <h2 id="progress-history-title" class="section-title" tabindex="-1">Historial</h2>
+                <div class="segmented progress-periods" role="group" aria-label="Período del historial">
+                  @for (option of progressPeriods; track option) {
+                    <button type="button" [attr.aria-pressed]="historyPeriod() === option" [class.is-active]="historyPeriod() === option"
+                      (click)="historyPeriod.set(option)">{{ progressPeriodLabel(option) }}</button>
+                  }
+                </div>
               </div>
-            }
+              @if (filteredHistory().length) {
+                <ul class="history-list">
+                  @for (workout of filteredHistory(); track workout.id) {
+                    @let recordedTime = timedSeconds(workout);
+                    <li>
+                      <button type="button" class="history-item" [id]="'saved-workout-' + workout.id" (click)="openSavedWorkout(workout)">
+                        <span><strong>{{ workout.routineName }}</strong><small>{{ workout.partial ? 'Parcial · ' : '' }}{{ sessionDate(workout) }}</small></span>
+                        <span class="history-numbers tabular">
+                          <span>{{ workout.sets.length }} {{ workout.sets.length === 1 ? 'serie' : 'series' }}</span>
+                          @if (hasRepetitionSets(workout) || !recordedTime) { <span>{{ fmt(volume(workout)) }} kg de volumen</span> }
+                          @if (recordedTime) { <span>{{ durationLabel(recordedTime) }} registrados</span> }
+                        </span>
+                        <app-icon name="chevron" />
+                      </button>
+                    </li>
+                  }
+                </ul>
+              } @else if (store.history().length) {
+                <div class="empty card">
+                  <p class="strong">No hay entrenamientos en este período.</p>
+                  <button type="button" class="btn btn-secondary" (click)="historyPeriod.set('all')">Ver todo el historial</button>
+                </div>
+              } @else {
+                <div class="empty card">
+                  <app-icon name="chart" />
+                  <p class="strong">Todavía no hay entrenamientos guardados.</p>
+                  <p class="muted small">Terminá tu primera sesión y tu progreso empieza a aparecer acá.</p>
+                  <button type="button" class="btn btn-primary" (click)="navigate('routines')">Elegir una rutina</button>
+                </div>
+              }
+            </section>
           </section>
         }
+      }
+
+      @case ('weight') {
+        <app-weight-progress (closed)="closeWeightProgress()" />
+      }
+
+      @case ('coach') {
+        <app-progress-chat (closed)="closeProgressChat()" (openWeight)="openWeightProgress('chart')" (openSession)="navigate('workout')"
+          (openWorkout)="openSavedWorkout($event)" (sessionFinished)="clearWorkoutControls()" />
       }
 
       @case ('library') {
         @if (selectedExercise(); as selected) {
           <section class="page">
-            <app-exercise-detail [exercise]="selected" (closed)="selectedExercise.set(null)" />
+            <app-exercise-detail [exercise]="selected" (closed)="closeLibraryExercise()" />
           </section>
         } @else {
           <section class="page" aria-labelledby="library-title">
@@ -742,7 +1053,7 @@
             <ul class="exercise-list">
               @for (item of filteredExercises; track item.id) {
                 <li class="library-row">
-                  <button type="button" class="exercise-item" (click)="selectedExercise.set(item)">
+                  <button type="button" class="exercise-item" [id]="'library-exercise-' + item.id" (click)="openLibraryExercise(item)">
                     <app-exercise-thumb [exercise]="item" />
                     <span class="exercise-text"><strong>{{ item.name }}</strong><small>{{ item.muscle }} · {{ item.equipment }}</small></span>
                     @if (recordFor(item.id) > 0) { <span class="exercise-record tabular"><small>Mejor</small>{{ fmt(recordFor(item.id)) }} kg</span> }
@@ -760,86 +1071,38 @@
         }
       }
 
+      @case ('team') {
+        @defer (on immediate) {
+        <app-training-team [invitation]="teamInvitation()" [reviewId]="reviewAssignment()" (later)="navigate('home')" (reviewed)="reviewAssignment.set('')" (accountRequested)="openTeamAccount($event)"
+          (invitationClosed)="closeTeamInvitation($event)" (libraryRequested)="navigate('routines')" (calendarRequested)="viewCalendarDate()"
+          (weightRequested)="openWeightProgress()" />
+        } @placeholder { <p class="page" role="status">Cargando entrenamiento compartido…</p> }
+        @error { <p class="page" role="alert">No se pudo abrir el equipo. Revisá la conexión y volvé a entrar.</p> }
+      }
+
       @case ('profile') {
         <section class="page" aria-labelledby="profile-title">
           <header class="page-head">
             <p class="eyebrow">{{ sync.account() ? 'Tu cuenta' : 'Sin cuenta' }}</p>
             <h1 id="profile-title">Perfil y datos</h1>
-            <p class="lead">{{ sync.account() ? 'Tus datos se guardan en este dispositivo y en tu cuenta.' : 'Todo se guarda en este navegador. Hasta que crees una cuenta, nada se envía a un servidor.' }}</p>
+            <p class="lead">{{ sync.account() ? 'Tus datos se guardan en este dispositivo y en tu cuenta.' : 'Tus datos se guardan en este dispositivo.' }}</p>
           </header>
 
           <div class="grid-2">
-            <form class="card card-top" (ngSubmit)="saveProfile()" aria-labelledby="profile-form-title">
-              <h2 id="profile-form-title">Perfil</h2>
-              <div class="form-stack">
-                <label class="field"><span>Nombre</span><input name="name" [(ngModel)]="profileDraft.name" maxlength="80" required autocomplete="given-name"></label>
-                <label class="field"><span>Tu objetivo en palabras</span><input name="goal" [(ngModel)]="profileDraft.goal" maxlength="200" required placeholder="Por ejemplo, llegar a 60 kg en press de banca"></label>
-                <div class="form-grid">
-                  <label class="field"><span>Objetivo principal</span>
-                    <select name="focus" [(ngModel)]="profileDraft.focus">
-                      @for (option of focusOptions; track option) { <option [ngValue]="option">{{ focusLabels[option] }}</option> }
-                    </select>
-                  </label>
-                  <label class="field"><span>Dónde entrenás</span>
-                    <select name="place" [(ngModel)]="profileDraft.place">
-                      @for (option of placeOptions; track option) { <option [ngValue]="option">{{ placeLabels[option] }}</option> }
-                    </select>
-                  </label>
-                </div>
-                <div class="form-grid">
-                  <label class="field"><span>Nivel</span>
-                    <select name="level" [(ngModel)]="profileDraft.level">
-                      @for (level of levels; track level) { <option [ngValue]="level">{{ level }}</option> }
-                    </select>
-                  </label>
-                  <label class="field"><span>Días por semana</span><input type="number" name="weeklyGoal" [(ngModel)]="profileDraft.weeklyGoal" min="1" max="7" step="1" inputmode="numeric" required></label>
-                </div>
-              </div>
-              @if (profileError) { <p class="form-error" role="alert">{{ profileError }}</p> }
-              <button type="submit" class="btn btn-primary">Guardar perfil</button>
-            </form>
+            <div class="stack">
+              @if (brand.features.account) {
+                <ng-container *ngTemplateOutlet="accountCard" />
+              }
+              <ng-container *ngTemplateOutlet="profileForm; context: { $implicit: false }" />
+            </div>
 
             <div class="stack">
               @if (brand.features.account) {
-              <article class="card" aria-labelledby="account-title">
-                <h2 id="account-title">Cuenta</h2>
-                @if (sync.account(); as email) {
-                  <p class="account-email"><app-icon name="check" /><span><strong>{{ email }}</strong><small>Tus datos se guardan en este dispositivo y en tu cuenta.</small></span></p>
-                  <p class="status" [class.status-error]="sync.status() === 'error' || sync.status() === 'offline'" role="status">
-                    <app-icon [name]="sync.status() === 'synced' ? 'check' : sync.busy() ? 'clock' : 'info'" />{{ syncLabels[sync.status()] }}
-                  </p>
-                  @if (sync.error() && sync.status() !== 'synced') { <p class="muted small">{{ sync.error() }}</p> }
-                  <div class="actions">
-                    <button type="button" class="btn btn-secondary" (click)="sync.syncNow()" [disabled]="sync.busy()">Sincronizar ahora</button>
-                    <button type="button" class="btn btn-secondary" (click)="logout()">Cerrar sesión</button>
-                  </div>
-                  <p class="muted small">Al cerrar sesión, tus datos quedan en tu cuenta y se borran de este dispositivo.</p>
-                  <details class="danger-details">
-                    <summary>Eliminar cuenta</summary>
-                    <form class="form-stack" (ngSubmit)="deleteAccount()">
-                      <p class="muted small">Se borran tus datos del servidor. Los de este dispositivo se conservan.</p>
-                      <label class="field"><span>Contraseña</span><input type="password" name="deletePassword" [(ngModel)]="deletePassword" autocomplete="current-password" required></label>
-                      <button type="submit" class="btn btn-danger" [disabled]="!deletePassword">Eliminar mi cuenta</button>
-                    </form>
-                  </details>
-                } @else {
-                  <p class="muted small">Opcional. Con una cuenta, tus datos quedan guardados en el servidor y podés usarlos en otros dispositivos.</p>
-                  <div class="segmented" role="group" aria-label="Tipo de acceso">
-                    <button type="button" [class.is-active]="accountMode() === 'login'" [attr.aria-pressed]="accountMode() === 'login'" (click)="accountMode.set('login')">Ingresar</button>
-                    <button type="button" [class.is-active]="accountMode() === 'register'" [attr.aria-pressed]="accountMode() === 'register'" (click)="accountMode.set('register')">Crear cuenta</button>
-                  </div>
-                  <form class="form-stack" (ngSubmit)="submitAccount()">
-                    <label class="field"><span>Email</span><input type="email" name="accountEmail" [(ngModel)]="accountEmail" autocomplete="email" inputmode="email" required maxlength="254"></label>
-                    <label class="field"><span>Contraseña</span><input type="password" name="accountPassword" [(ngModel)]="accountPassword" required maxlength="200"
-                      [attr.autocomplete]="accountMode() === 'register' ? 'new-password' : 'current-password'" [attr.aria-describedby]="accountMode() === 'register' ? 'password-hint' : null"></label>
-                    @if (accountMode() === 'register') { <p id="password-hint" class="muted small">Al menos 10 caracteres. Tus datos actuales se suben a la cuenta nueva.</p> }
-                    @if (sync.error()) { <p class="form-error" role="alert">{{ sync.error() }}</p> }
-                    <button type="submit" class="btn btn-primary" [disabled]="sync.busy() || !accountEmail || !accountPassword">{{ accountMode() === 'register' ? 'Crear cuenta' : 'Ingresar' }}</button>
-                  </form>
-                }
-              </article>
+                <article class="card" aria-labelledby="team-shortcut-title">
+                  <h2 id="team-shortcut-title">Entrenamiento compartido</h2>
+                  <button type="button" class="btn btn-secondary" (click)="navigate('team')"><app-icon name="user" />Mis alumnos y entrenadores</button>
+                </article>
               }
-
               <article class="card" aria-labelledby="data-title">
                 <h2 id="data-title">Tus datos</h2>
                 @if (store.storageError(); as storageError) {
@@ -847,6 +1110,7 @@
                 } @else {
                   <p class="status"><app-icon name="check" />Guardado en este dispositivo.</p>
                 }
+                @if (brand.features.account) { <p class="muted small" role="status">{{ accountSyncSummary() }}</p> }
                 <ul class="data-counts small">
                   <li><strong class="tabular">{{ store.history().length }}</strong> entrenamientos</li>
                   <li><strong class="tabular">{{ store.routines().length }}</strong> rutinas</li>
@@ -899,17 +1163,27 @@
     }
   </main>
 
-  @if (store.activeWorkout() && view() !== 'workout') {
+  @if (showSessionPill()) {
     <button type="button" class="session-pill" (click)="navigate('workout')">
       <span class="pulse" aria-hidden="true"></span>Sesión en curso<span class="tabular">{{ clock(elapsed()) }}</span>
+    </button>
+  }
+
+  @if (showCoachFab()) {
+    <button type="button" class="coach-fab" title="Arrastralo para moverlo"
+      [class.is-placed]="!!coachFabPlace() || !!coachFabDrag()" [class.is-left]="coachFabPlace()?.side === 'left'"
+      [class.is-dragging]="!!coachFabDrag()" [style.left.px]="coachFabDrag()?.left ?? null" [style.top]="coachFabTop()"
+      (pointerdown)="coachFabDown($event)" (pointermove)="coachFabMove($event)" (pointerup)="coachFabUp($event)"
+      (pointercancel)="coachFabUp($event)" (click)="coachFabClick()">
+      <app-icon name="chat" /><span>Coach IA</span>
     </button>
   }
 
   <!-- Móvil: navegación inferior -->
   <nav class="bottom-nav" aria-label="Navegación principal">
     @for (item of nav; track item.id) {
-      <button type="button" [class.is-active]="view() === item.id || (item.id === 'routines' && view() === 'editor')"
-        [attr.aria-current]="view() === item.id ? 'page' : null" (click)="navigate(item.id)">
+      <button type="button" [class.is-active]="navView() === item.id || (item.id === 'routines' && view() === 'editor')"
+        [attr.aria-current]="navView() === item.id ? 'page' : null" (click)="navigate(item.id)">
         <app-icon [name]="item.icon" /><span>{{ item.label }}</span>
       </button>
     }
@@ -920,13 +1194,13 @@
   <div class="sheet-overlay" (click)="closeSheet()" aria-hidden="true"></div>
   <div class="sheet" role="dialog" aria-modal="true" [attr.aria-label]="'Ficha de ' + sheet.exercise.name">
     <div class="sheet-bar">
-      <button type="button" class="btn btn-small btn-outline-light" data-sheet-focus (click)="closeSheet()"><app-icon name="left" />{{ sheet.source === 'program' ? 'Volver al programa' : sheet.source === 'routine' ? 'Volver a la rutina' : 'Volver a la sesión' }}</button>
+      <button type="button" class="btn btn-small btn-outline-light" data-sheet-focus (click)="closeSheet()"><app-icon name="left" />{{ sheet.source === 'program' ? 'Volver al programa' : sheet.source === 'routine' ? 'Volver a la rutina' : sheet.source === 'history' ? 'Volver al registro' : 'Volver a la sesión' }}</button>
       @if (sheet.source === 'session' && restSeconds() > 0) {
         <p class="sheet-rest" role="timer" aria-label="Descanso"><app-icon name="clock" /><span class="tabular">{{ clock(restSeconds()) }}</span></p>
       }
     </div>
     <app-exercise-detail [exercise]="sheet.exercise" [embedded]="true"
-      [initialTab]="sheet.source === 'routine' ? 'instructions' : 'overview'" (closed)="closeSheet()" />
+      [initialTab]="sheet.initialTab" (closed)="closeSheet()" />
   </div>
 }
 
@@ -941,7 +1215,7 @@
     </div>
     <header class="swap-head">
       <h2 id="swap-title">Cambiar {{ substituting()?.name }}</h2>
-      <p id="swap-desc">Tocá el ejercicio que vas a hacer. Cambian solo las series que te faltan de esta sesión; las que ya hiciste y tu rutina quedan igual.</p>
+      <p id="swap-desc">Al elegir una alternativa, {{ pendingSwapSets() === 1 ? 'cambia 1 serie pendiente' : 'cambian ' + pendingSwapSets() + ' series pendientes' }}. Las series completas conservan su ejercicio y su carga.</p>
     </header>
     @for (section of sections; track section.title) {
       <section [attr.aria-label]="section.title + ': ' + section.detail">
@@ -984,6 +1258,10 @@
   <div class="overlay" (click)="cancelConfirmation()" aria-hidden="true"></div>
   <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialog-title" aria-describedby="dialog-desc" (keydown.escape)="cancelConfirmation()">
     @switch (action) {
+      @case ('partial') {
+        <h2 id="dialog-title">¿Guardar la sesión parcial?</h2>
+        <p id="dialog-desc">Completaste {{ completedSets() }} de {{ store.activeWorkout()?.sets?.length }} series. Solo se guardan las que marcaste.</p>
+      }
       @case ('discard') {
         <h2 id="dialog-title">¿Descartar la sesión?</h2>
         <p id="dialog-desc">Se pierden las series de esta sesión. Tu historial no cambia.</p>
@@ -995,11 +1273,24 @@
       @case ('import') {
         <h2 id="dialog-title">¿Reemplazar tus datos?</h2>
         <p id="dialog-desc">La copia reemplaza tu perfil, rutinas, historial y calendario actuales. Si dudás, descargá antes una copia.</p>
+        @if (importPreview(); as backup) {
+          <dl class="backup-preview">
+            <div><dt>Entrenamientos guardados</dt><dd>{{ backup.sessions }}</dd></div>
+            <div><dt>Mediciones de peso</dt><dd>{{ backup.measurements }}</dd></div>
+            <div><dt>Rutinas</dt><dd>{{ backup.routines }}</dd></div>
+            <div><dt>Días agendados</dt><dd>{{ backup.scheduled }}</dd></div>
+            <div><dt>Sesión en curso</dt><dd>{{ backup.active ? 'Sí' : 'No' }}</dd></div>
+          </dl>
+        }
       }
     }
     <div class="actions">
-      <button type="button" id="dialog-cancel" class="btn btn-secondary" (click)="cancelConfirmation()">Cancelar</button>
-      <button type="button" class="btn btn-danger" (click)="confirmAction()">{{ action === 'discard' ? 'Descartar' : action === 'delete' ? 'Eliminar' : 'Reemplazar' }}</button>
+      <button type="button" id="dialog-cancel" class="btn btn-secondary" (click)="cancelConfirmation()">{{action === 'partial' ? 'Seguir entrenando' : 'Cancelar'}}</button>
+      @if (action === 'partial') {
+        <button type="button" class="btn btn-primary" (click)="confirmation.set(null); finish(true)">Guardar parcial</button>
+      } @else {
+        <button type="button" class="btn btn-danger" (click)="confirmAction()">{{ action === 'discard' ? 'Descartar' : action === 'delete' ? 'Eliminar' : 'Reemplazar' }}</button>
+      }
     </div>
   </div>
 }
@@ -1022,3 +1313,152 @@
     <p class="muted small">Si dudás, descargá antes una copia desde Perfil.</p>
   </div>
 }
+
+
+<ng-template #accountCard>
+  <article id="account-card" class="card" aria-labelledby="account-title">
+    <h2 id="account-title">Cuenta</h2>
+    @if (googleNotice(); as notice) { <p class="status" role="status">{{ notice }}</p> }
+    @if (recoveryMessage(); as message) { <p class="status" role="status">{{ message }}</p> }
+    @if (accountMode() === 'recovery') {
+      <form class="form-stack" (ngSubmit)="submitRecovery()" aria-labelledby="recovery-title">
+        @if (passwordResetToken()) {
+          <h3 id="recovery-title">Elegí una contraseña nueva</h3>
+          <label class="field"><span>Nueva contraseña</span><input type="password" name="newPassword" [(ngModel)]="newPassword" [minlength]="minPasswordLength" maxlength="200" autocomplete="new-password" aria-describedby="reset-password-hint" required></label>
+          <label class="field"><span>Repetí la contraseña</span><input type="password" name="repeatPassword" [(ngModel)]="repeatPassword" maxlength="200" autocomplete="new-password" required></label>
+          <p id="reset-password-hint" class="muted small">Usá al menos {{ minPasswordLength }} caracteres.</p>
+        } @else {
+          <h3 id="recovery-title">Recuperá el acceso a tu cuenta</h3>
+          <label class="field"><span>Email de tu cuenta</span><input type="email" name="recoveryEmail" [(ngModel)]="accountEmail" maxlength="254" autocomplete="email" inputmode="email" required></label>
+        }
+        @if (recoveryError(); as error) { <p class="form-error" role="alert">{{ error }}</p> }
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" [disabled]="recoveryBusy() || (passwordResetToken() ? newPassword.length < minPasswordLength || !repeatPassword : !accountEmail)">
+            {{ passwordResetToken() ? 'Guardar contraseña' : 'Enviar enlace' }}
+          </button>
+          <button type="button" class="btn btn-secondary" [disabled]="recoveryBusy()" (click)="setAccountMode('login')">Volver a Cuenta</button>
+          @if (passwordResetToken() && recoveryError()) {
+            <button type="button" class="link" [disabled]="recoveryBusy()" (click)="setAccountMode('recovery')">Pedir otro enlace</button>
+          }
+        </div>
+      </form>
+    } @else if (sync.account(); as email) {
+      <p class="account-email"><app-icon name="check" /><span><strong>{{ email }}</strong><small>Tus datos se guardan en este dispositivo y en tu cuenta.</small></span></p>
+      <p class="status" [class.status-error]="sync.status() === 'error' || sync.status() === 'offline'" role="status">
+        <app-icon [name]="sync.status() === 'synced' ? 'check' : sync.busy() ? 'clock' : 'info'" />{{ syncLabels[sync.status()] }}
+      </p>
+      @if (sync.error() && sync.status() !== 'synced') { <p class="muted small">{{ sync.error() }}</p> }
+      <div class="actions">
+        <button type="button" class="btn btn-secondary" (click)="sync.syncNow()" [disabled]="sync.busy()">Sincronizar ahora</button>
+        <button type="button" class="btn btn-secondary" (click)="logout()">Cerrar sesión</button>
+      </div>
+      @if (google()?.enabled && !google()?.linked) {
+        <button type="button" class="btn btn-secondary" [disabled]="sync.busy() || googleBusy()" (click)="startGoogle('link')">Vincular Google</button>
+      } @else if (google()?.linked) {
+        <p class="status"><app-icon name="check" />Google vinculado</p>
+      }
+      <p class="muted small">Al cerrar sesión, tus datos quedan en tu cuenta y se borran de este dispositivo.</p>
+      <details class="danger-details">
+        <summary>Eliminar cuenta</summary>
+        <div class="form-stack">
+          <p class="muted small">Se borran tus datos del servidor. Los de este dispositivo se conservan.</p>
+          @if (!google() || google()?.hasPassword) {
+            <form class="form-stack" (ngSubmit)="deleteAccount()">
+              <label class="field"><span>Contraseña</span><input type="password" name="deletePassword" [(ngModel)]="deletePassword" autocomplete="current-password" required></label>
+              <button type="submit" class="btn btn-danger" [disabled]="!deletePassword">Eliminar mi cuenta</button>
+            </form>
+          } @else if (google()?.linked && google()?.enabled) {
+            <button type="button" class="btn btn-danger" [disabled]="googleBusy()" (click)="startGoogle('delete')">Confirmar eliminación con Google</button>
+          } @else {
+            <p class="muted small">Abrí Cuenta en una dirección que tenga habilitado Google para confirmar la eliminación.</p>
+          }
+        </div>
+      </details>
+    } @else {
+      @if (view() === 'profile') { <p class="muted small">Opcional. Con una cuenta, tus datos quedan guardados en el servidor y podés usarlos en otros dispositivos.</p> }
+      @if (google()?.enabled) {
+        <button type="button" class="btn btn-secondary google-sign-in" [disabled]="sync.busy() || googleBusy()" (click)="startGoogle('login')">
+          <img src="brand-logos/google-g.png" alt="" width="18" height="18">Continuar con Google
+        </button>
+      }
+      <div class="segmented" role="group" aria-label="Tipo de acceso">
+        <button type="button" [class.is-active]="accountMode() === 'login'" [attr.aria-pressed]="accountMode() === 'login'" [disabled]="sync.busy()" (click)="setAccountMode('login')">Ingresar</button>
+        <button type="button" [class.is-active]="accountMode() === 'register'" [attr.aria-pressed]="accountMode() === 'register'" [disabled]="sync.busy()" (click)="setAccountMode('register')">Crear cuenta</button>
+      </div>
+      <form class="form-stack" (ngSubmit)="submitAccount()">
+        <label class="field"><span>Email</span><input type="email" name="accountEmail" [(ngModel)]="accountEmail" autocomplete="email" inputmode="email" required maxlength="254"></label>
+        <label class="field"><span>Contraseña</span><input type="password" name="accountPassword" [(ngModel)]="accountPassword" required maxlength="200"
+          [attr.minlength]="accountMode() === 'register' ? minPasswordLength : null"
+          [attr.autocomplete]="accountMode() === 'register' ? 'new-password' : 'current-password'" [attr.aria-describedby]="accountMode() === 'register' ? 'password-hint' : null"></label>
+        @if (accountMode() === 'register') { <p id="password-hint" class="muted small">Al menos {{ minPasswordLength }} caracteres. Tus datos actuales se suben a la cuenta nueva.</p> }
+        @if (sync.error()) { <p class="form-error" role="alert">{{ sync.error() }}</p> }
+        <button type="submit" class="btn btn-primary" [disabled]="sync.busy() || !accountEmail || accountPassword.length < (accountMode() === 'register' ? minPasswordLength : 1)">{{ accountMode() === 'register' ? 'Crear cuenta' : 'Ingresar' }}</button>
+      </form>
+      @if (accountMode() === 'login') {
+        <button type="button" class="link" [disabled]="sync.busy()" (click)="setAccountMode('recovery')">Olvidé mi contraseña</button>
+      }
+    }
+  </article>
+</ng-template>
+
+
+<ng-template #profileForm let-setup>
+  <form class="card card-top" #profileNgForm="ngForm" (ngSubmit)="profileNgForm.valid && (setup ? submitSetup() : saveProfile())"
+    [attr.aria-labelledby]="setup ? 'setup-title' : 'profile-form-title'">
+    @if (!setup) { <h2 id="profile-form-title">Perfil</h2> }
+    <div class="form-stack">
+      <label class="field"><span>Nombre</span><input name="name" [(ngModel)]="profileDraft.name" maxlength="80" required autocomplete="given-name"></label>
+      @if (!setup) {
+        <label class="field"><span>Tu objetivo en palabras</span><input name="goal" [(ngModel)]="profileDraft.goal" maxlength="200" required placeholder="Por ejemplo, llegar a 60 kg en press de banca"></label>
+      }
+      <div class="form-grid">
+        <label class="field"><span>Objetivo principal</span>
+          <select name="focus" [(ngModel)]="profileDraft.focus">
+            @for (option of focusOptions; track option) { <option [ngValue]="option">{{ focusLabels[option] }}</option> }
+          </select>
+        </label>
+        <label class="field"><span>Dónde entrenás</span>
+          <select name="place" [(ngModel)]="profileDraft.place">
+            @for (option of placeOptions; track option) { <option [ngValue]="option">{{ placeLabels[option] }}</option> }
+          </select>
+        </label>
+      </div>
+      <div class="form-grid">
+        <label class="field"><span>Nivel</span>
+          <select name="level" [(ngModel)]="profileDraft.level">
+            @for (level of levels; track level) { <option [ngValue]="level">{{ level }}</option> }
+          </select>
+        </label>
+        <label class="field"><span>Días por semana</span><input type="number" name="weeklyGoal" [(ngModel)]="profileDraft.weeklyGoal" min="1" max="7" step="1" inputmode="numeric" required></label>
+      </div>
+      <div class="form-grid">
+        <label class="field">
+          <span>Altura (cm) <small class="muted">Opcional</small></span>
+          <input name="heightCm" type="number" [min]="profileHeight.min" [max]="profileHeight.max" step="any" inputmode="decimal"
+            [(ngModel)]="profileDraft.heightCm" #height="ngModel" [attr.aria-invalid]="height.touched && height.invalid ? 'true' : null" aria-describedby="profile-height-error">
+          <small id="profile-height-error" class="field-error">@if (height.touched && height.invalid) { Ingresá una altura entre {{ profileHeight.min }} y {{ profileHeight.max }} cm. }</small>
+        </label>
+        @if (setup && !store.weights().length) {
+          <label class="field">
+            <span>Peso inicial (kg) <small class="muted">Opcional</small></span>
+            <input name="initialWeight" type="number" [min]="bodyWeight.min" [max]="bodyWeight.max" step="any" inputmode="decimal"
+              [(ngModel)]="initialWeight" #weight="ngModel" [attr.aria-invalid]="weight.touched && weight.invalid ? 'true' : null" aria-describedby="initial-weight-hint">
+            <small id="initial-weight-hint" [class.field-error]="weight.touched && weight.invalid" [class.muted]="!weight.touched || !weight.invalid">
+              @if (weight.touched && weight.invalid) { Ingresá un peso entre {{ bodyWeight.min }} y {{ bodyWeight.max }} kg. }
+              @else { Se guarda como tu primera medición en Evolución. }
+            </small>
+          </label>
+        }
+      </div>
+    </div>
+    @if (profileError) { <p class="form-error" role="alert">{{ profileError }}</p> }
+    @if (setup) {
+      <div class="actions first-use-actions">
+        <button type="submit" class="btn btn-primary" [disabled]="!profileNgForm.valid">Ver mi primera semana <app-icon name="arrow" /></button>
+        <button type="button" class="btn btn-secondary" (click)="skipFirstUse()">Omitir por ahora</button>
+      </div>
+    } @else {
+      <button type="submit" class="btn btn-primary">Guardar perfil</button>
+    }
+  </form>
+</ng-template>

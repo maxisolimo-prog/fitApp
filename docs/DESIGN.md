@@ -143,3 +143,7 @@ En el editor, «Cambiar ejercicio» abre un selector de alternativas del mismo m
 La próxima sesión muestra tiempo, nivel y cantidad de ejercicios. La lista usa posters estáticos y abre la demostración sin salir del programa; al cerrar vuelve el foco al ejercicio. Las animaciones se reservan para la ficha.
 
 El coach comprueba cuenta y disponibilidad antes de mostrar el pedido. Distingue cupo diario de la cuenta y mensual compartido de la aplicación; muestra la renovación cuando se agotan y permite actualizar el saldo. Una respuesta, error o cierre de sesión no reemplaza el borrador: el alumno decide cuándo aplicar la propuesta.
+
+Mis rutinas permite buscar sin tildes por nombre, descripción, ejercicio, grupo y equipo, combinando los términos con el nivel y «Mis creaciones». El contador anuncia resultados y el vacío ofrece limpiar los filtros. El programa sin configurar usa una explicación breve para mantener visible la búsqueda en móvil.
+
+«Crear copia» en la ficha abre una variante con nombre único y contexto del original. Es un borrador independiente hasta guardar; cancelar no incorpora otra rutina. La navegación protege cambios sin guardar. La variante conserva referencias a los mismos ejercicios y su historial; no modifica el programa, el calendario ni la sesión activa.

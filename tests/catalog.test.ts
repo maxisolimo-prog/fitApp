@@ -98,11 +98,12 @@ test('los reemplazos proponen primero el mismo movimiento y después el mismo gr
 test('la aclaración de la carga está decidida para cada equipo del catálogo', () => {
   // Con mancuernas se anota la carga de una; con barra, el total con la barra incluida. Un equipo nuevo en el
   // catálogo tiene que sumarse acá a propósito.
+  const lastre: [string, string] = ['de lastre', 'Anotá solo el peso extra. Si entrenás sin lastre, dejá 0 kg.'];
   const expected: Record<string, [string, string]> = {
     Barra: ['con la barra incluida', 'Anotá el total, con la barra incluida.'],
     Mancuernas: ['por mancuerna', 'Anotá el peso de una mancuerna.'],
     Mancuerna: ['por mancuerna', 'Anotá el peso de la mancuerna.'],
-    Polea: ['', ''], 'Máquina': ['', ''], 'Peso corporal': ['', ''], Banco: ['', ''], Paralelas: ['', ''],
+    Polea: ['', ''], 'Máquina': ['', ''], 'Peso corporal': lastre, Banco: lastre, Paralelas: lastre,
   };
   for (const exercise of seedExercises) {
     assert.ok(Object.hasOwn(expected, exercise.equipment), `${exercise.id}: falta decidir la aclaración para «${exercise.equipment}»`);

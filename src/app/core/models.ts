@@ -81,6 +81,8 @@ export interface Workout {
   startedAt: string;
   /** null while a workout is in progress. */
   finishedAt: string | null;
+  /** Quedaron series pendientes cuando el alumno guardó la sesión. */
+  partial?: true;
   sets: WorkoutSet[];
   notes?: string;
   /** Solo las sesiones iniciadas desde el programa hacen avanzar su secuencia. */
@@ -109,6 +111,9 @@ export interface Profile {
   weeklyGoal: number;
   /** Kilograms; null until the user chooses to enter a value. */
   weight: number | null;
+  heightCm: number | null;
+  /** Null for profiles that predate setup or haven't started it. */
+  setupStage: 'week' | 'done' | null;
   /** Main focus, used for suggestions (v3). */
   focus: TrainingFocus;
   /** Where the user trains, used to suggest routines (v3). */
@@ -117,6 +122,7 @@ export interface Profile {
 
 /** Repeating weekly plan: index 0 = lunes … 6 = domingo; each slot is a routine id or null (descanso). */
 export type WeeklyPlan = (string | null)[];
+export interface PreviousWeek { until: string; plan: WeeklyPlan }
 
 export interface ScheduledWorkout {
   id: string;

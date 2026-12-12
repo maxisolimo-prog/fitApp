@@ -3,10 +3,12 @@ import test from 'node:test';
 import '@angular/compiler';
 import { WorkoutStore } from '../src/app/core/workout-store';
 import { copyRoutineDraft } from '../src/app/core/routine-library';
+import { progressPeriodStart } from '../src/app/core/progress-period';
+import { suggestStarterWeek } from '../src/app/core/starter-week';
 import {
   buildWorkout, cleanSetNote, completeWorkout, createInitialState, deserializeState, isFactoryState, lastSetsFor, localDate, personalRecords, plannedRoutineId, suggestProgression, suggestWeeklyPlan, workoutSummaryText,
   parseLocalDate, parseSessionSwaps, recordSwap, removeRoutine, serializeState, setPauses, startOfWeek, substituteExercise, swapOrigin, validateState,
-  STORAGE_KEY, validSetValues, weekDates, workoutDurationMinutes, workoutVolume, estimateRoutineMinutes, workoutTimedSeconds, formatDuration,
+  FREE_WORKOUT_ROUTINE_ID, STATE_VERSION, STORAGE_KEY, validSetValues, weekDates, workoutDurationMinutes, workoutVolume, estimateRoutineMinutes, workoutTimedSeconds, formatDuration,
 } from '../src/app/core/workout-utils';
 
 function withStorage(run: (storage: Storage) => void): void {
@@ -26,6 +28,73 @@ function withStorage(run: (storage: Storage) => void): void {
     else Reflect.deleteProperty(globalThis, 'localStorage');
   }
 }
+
+test('an empty quick workout survives reload and saves completed sets without changing routines or program progress', () => {
+  withStorage(() => {
+    const store = new WorkoutStore();
+    const routineIds = store.routines().map(routine => routine.id);
+    assert.equal(store.saveProgram('Secuencia', routineIds), true);
+    assert.equal(store.startFreeWorkout(), true);
+    assert.equal(store.startFreeWorkout(), false);
+    assert.equal(store.activeWorkout()?.routineId, FREE_WORKOUT_ROUTINE_ID);
+    assert.deepEqual(new WorkoutStore().activeWorkout()?.sets, []);
+    assert.equal(store.addFreeWorkoutExercise('pull-up'), true);
+    assert.equal(store.addFreeWorkoutExercise('pull-up'), false);
+    assert.equal(store.toggleSet(0), true);
+    const reloaded = new WorkoutStore();
+    assert.equal(reloaded.activeWorkout()?.sets[0].completed, true);
+    assert.equal(reloaded.finishWorkout()?.sets[0].exerciseId, 'pull-up');
+    assert.equal(reloaded.history().length, 1);
+    assert.equal(reloaded.program()?.position, 0);
+    assert.deepEqual(reloaded.routines().map(routine => routine.id), routineIds);
+  });
+});
+
+test('los períodos de progreso se calculan por fecha local, incluso al cambiar de año', () => {
+  const today = new Date(2026, 0, 4, 23, 30);
+  assert.equal(progressPeriodStart(4, today), '2025-12-07');
+  assert.equal(progressPeriodStart(12, today), '2025-10-12');
+  assert.equal(progressPeriodStart('all', today), '');
+});
+
+test('el chat conserva una sola sesión entre mensajes y recargas, y la incorpora al historial al guardar', () => withStorage(() => {
+  const store = new WorkoutStore();
+  assert.equal(store.addWeight(62), true);
+  assert.equal(store.recordExerciseSets('pull-up', [10, 5, 4]), true);
+  const id = store.activeWorkout()?.id;
+  assert.ok(id);
+  const reopened = new WorkoutStore();
+  assert.equal(reopened.recordExerciseSets('push-up', [9, 8]), true);
+  assert.equal(reopened.activeWorkout()?.id, id);
+  assert.equal(reopened.routines().length, store.routines().length);
+  assert.equal(reopened.history().length, 0);
+  assert.equal(reopened.finishWorkout()?.id, id);
+  const saved = new WorkoutStore();
+  assert.equal(saved.activeWorkout(), null);
+  assert.equal(saved.weights().at(-1)?.weight, 62);
+  assert.deepEqual(lastSetsFor(saved.history(), 'pull-up').map(set => [set.reps, set.weight]), [[10, 0], [5, 0], [4, 0]]);
+}));
+
+test('el chat completa pendientes, respeta el peso de la rutina y aplica todas las series o ninguna', () => withStorage(() => {
+  const store = new WorkoutStore();
+  const routine = store.routines()[0];
+  const [exercise, other] = routine.exercises;
+  assert.equal(store.startWorkout(routine.id), true);
+  assert.equal(store.updateSet(0, 8, 12.5), true);
+  assert.equal(store.toggleSet(0), true);
+  const before = store.activeWorkout()!;
+  assert.equal(store.recordExerciseSets(exercise.exerciseId, [9, 0]), false);
+  assert.equal(store.activeWorkout(), before);
+  assert.equal(store.recordExerciseSets(exercise.exerciseId, Array(30).fill(10)), false);
+  assert.equal(store.activeWorkout(), before);
+  assert.equal(store.recordExerciseSets(exercise.exerciseId, [6]), true);
+  assert.deepEqual(store.activeWorkout()?.sets[0], before.sets[0]);
+  assert.equal(store.activeWorkout()?.sets[1].reps, 6);
+  assert.equal(store.activeWorkout()?.sets[1].weight, before.sets[1].weight);
+  assert.equal(store.activeWorkout()?.sets[1].completed, true);
+  assert.deepEqual(store.activeWorkout()?.sets.filter(set => set.exerciseId === other.exerciseId),
+    before.sets.filter(set => set.exerciseId === other.exerciseId));
+}));
 
 test('favoritos migran vacíos desde v1–v5 y v6 valida ids únicos del catálogo', () => {
   const { favoriteExerciseIds, ...old } = createInitialState();
@@ -67,7 +136,7 @@ test('v1 a v4 conservan series antiguas sin reinterpretarlas como tiempo; guarda
     const original = createInitialState();
     original.activeWorkout = buildWorkout(original.routines[0], `old-${version}`);
     const migrated = validateState({ ...original, version })!;
-    assert.equal(migrated.version, 7);
+    assert.equal(migrated.version, STATE_VERSION);
     assert.deepEqual(migrated.activeWorkout, original.activeWorkout);
     assert.equal(migrated.activeWorkout!.sets[0].durationSeconds, undefined);
   }
@@ -194,7 +263,7 @@ test('corrupt, mismatched or invalid imports are rejected', () => {
   assert.equal(deserializeState('null'), null);
   assert.equal(deserializeState('{}'), null);
   // Una versión más nueva que la que conoce esta app no se adivina: se rechaza.
-  assert.equal(validateState({ ...createInitialState(), version: 8 }), null);
+  assert.equal(validateState({ ...createInitialState(), version: STATE_VERSION + 1 }), null);
   assert.equal(validateState({ ...createInitialState(), version: 0 }), null);
   const invalid = createInitialState();
   invalid.routines[0].exercises[0].weight = Number.NaN;
@@ -314,7 +383,7 @@ test('v1 data (before the weekly plan) upgrades to the current version with ever
   v1.version = 1;
   delete v1.weeklyPlan;
   const upgraded = validateState(v1)!;
-  assert.equal(upgraded.version, 7);
+  assert.equal(upgraded.version, STATE_VERSION);
   assert.equal(upgraded.profile.focus, 'fuerza');
   assert.equal(upgraded.profile.place, 'gimnasio');
   assert.deepEqual(upgraded.weeklyPlan, [null, null, null, null, null, null, null]);
@@ -356,11 +425,67 @@ test('a one-off rest day overrides the weekly plan and survives a round trip', (
   withStorage(() => {
     const store = new WorkoutStore();
     store.setWeeklyPlan(0, 'upper-body');
-    assert.equal(store.scheduleRoutine('2026-11-16', null), true);
+    const future = new Date();
+    future.setDate(future.getDate()+7);
+    const monday = weekDates(future)[0];
+    future.setDate(future.getDate()+7);
+    const next = weekDates(future)[0];
+    assert.equal(store.scheduleRoutine(monday, null), true);
     const state = store.snapshot();
-    assert.equal(plannedRoutineId(state, '2026-11-16'), null);
-    assert.equal(plannedRoutineId(state, '2026-11-23'), 'upper-body');
+    assert.equal(plannedRoutineId(state, monday), null);
+    assert.equal(plannedRoutineId(state, next), 'upper-body');
     assert.deepEqual(deserializeState(serializeState(state)), state);
+  });
+});
+
+test('weekly edits apply from today, survive sync, and leave the previous week and exceptions intact', () => {
+  withStorage(() => {
+    const seed=createInitialState();
+    seed.weeklyPlan[0]='upper-body';
+    const last = new Date();
+    last.setDate(last.getDate()-7);
+    const prior = weekDates(last);
+    seed.schedule=[{id:'rest',date:prior[1],routineId:null}];
+    const store=new WorkoutStore();
+    assert.ok(store.replaceState(seed,null));
+    assert.ok(store.applyWeeklyPlan(['full-body','lower-body','full-body',null,'full-body',null,null]));
+    assert.ok(store.setWeeklyPlan(0,'lower-body'));
+    const after=new WorkoutStore().snapshot();
+    assert.deepEqual(after.previousWeeks,[{until:localDate(),plan:seed.weeklyPlan}]);
+    assert.equal(plannedRoutineId(after,prior[0]),'upper-body');
+    assert.equal(plannedRoutineId(after,prior[1]),null);
+    assert.equal(plannedRoutineId(after,prior[2]),null);
+    assert.deepEqual(after.schedule,seed.schedule);
+    assert.equal(validateState({...after,previousWeeks:[...after.previousWeeks!,...after.previousWeeks!]}),null);
+  });
+});
+
+test('trainer goals override history, own routines remember previous loads, and partial completion persists', () => {
+  const routine=createInitialState().routines[0];
+  const old=buildWorkout(routine,'old');
+  Object.assign(old.sets[0],{weight:37.5,reps:8,completed:true});
+  const partial=completeWorkout(old)!;
+  assert.equal(partial.partial,true);
+  const assigned={...routine,id:'asignada-abc-1',exercises:[{...routine.exercises[0],weight:35,reps:10}]};
+  const current=buildWorkout(assigned,'new',undefined,[partial]);
+  assert.deepEqual([current.sets[0].weight,current.sets[0].reps],[35,10]);
+  assert.equal(buildWorkout(routine,'own',undefined,[partial]).sets[0].weight,37.5);
+  assert.equal(validateState({...createInitialState(),history:[partial]})?.history[0].partial,true);
+});
+
+test('failed routine persistence keeps the previous state and permits retrying the same draft',()=>{
+  withStorage(storage=>{
+    const store=new WorkoutStore();
+    const old=store.snapshot();
+    const draft={...old.routines[0],id:store.newRoutineId(),custom:true};
+    const save=storage.setItem;
+    storage.setItem=()=>{throw Error('quota');};
+    assert.equal(store.saveRoutine(draft),false);
+    assert.deepEqual(store.snapshot(),old);
+    assert.match(store.actionError()!,/borrador/);
+    storage.setItem=save;
+    assert.ok(store.saveRoutine(draft));
+    assert.equal(new WorkoutStore().routines().filter(r=>r.id===draft.id).length,1);
   });
 });
 
@@ -456,11 +581,11 @@ test('v3 data (before set time and note) upgrades to v5 without inventing either
   done.sets[0] = { ...done.sets[0], completed: true, weight: 40 };
   const v3 = { ...JSON.parse(serializeState(createInitialState())), version: 3, history: [completeWorkout(done, '2026-11-18T10:30:00.000Z')] };
   const upgraded = validateState(v3)!;
-  assert.equal(upgraded.version, 7);
+  assert.equal(upgraded.version, STATE_VERSION);
   assert.deepEqual(Object.keys(upgraded.history[0].sets[0]).sort(), ['completed', 'exerciseId', 'exerciseName', 'reps', 'setNumber', 'weight']);
 
   const state = createInitialState();
-  assert.equal(state.version, 7);
+  assert.equal(state.version, STATE_VERSION);
   const withFields = buildWorkout(routine, 'w-v4', '2026-11-19T10:00:00.000Z');
   withFields.sets[0] = { ...withFields.sets[0], completed: true, completedAt: '2026-11-19T10:05:00.000Z', note: 'Me costó la última' };
   withFields.sets[1] = { ...withFields.sets[1], completed: true };
@@ -592,7 +717,7 @@ test('a note that did not change is not a change, and half an emoji is never sto
 test('data saved by a newer version of the app is never overwritten (review of v4)', () => {
   // Al abrir: lo guardado es de una versión que esta app no conoce.
   withStorage((storage) => {
-    const newer = JSON.stringify({ ...createInitialState(), version: 8, algoNuevo: true });
+    const newer = JSON.stringify({ ...createInitialState(), version: STATE_VERSION + 1, algoNuevo: true });
     storage.setItem(STORAGE_KEY, newer);
     const store = new WorkoutStore();
     assert.match(store.storageError()!, /versión más nueva/);
@@ -612,7 +737,7 @@ test('data saved by a newer version of the app is never overwritten (review of v
     try {
       const store = new WorkoutStore();
       assert.equal(store.updateProfile({ name: 'Pestaña vieja' }), true);
-      const newer = JSON.stringify({ ...createInitialState(), version: 8 });
+      const newer = JSON.stringify({ ...createInitialState(), version: STATE_VERSION + 1 });
       storage.setItem(STORAGE_KEY, newer);
       listeners.forEach((listener) => listener({ key: STORAGE_KEY, newValue: newer }));
       assert.match(store.storageError()!, /versión más nueva/);
@@ -677,7 +802,7 @@ test('renumbering never writes a session that would not load again (review of B-
   });
 });
 
-test('undoing a substitution restores that same session exactly, and nothing else', () => {
+test('undoing a substitution restores the affected sets and keeps unrelated edits', () => {
   withStorage(() => {
     const store = new WorkoutStore();
     store.startWorkout('upper-body');
@@ -687,28 +812,38 @@ test('undoing a substitution restores that same session exactly, and nothing els
     const before = store.activeWorkout()!;
     assert.equal(store.substituteExercise('bench-press', 'incline-press'), true);
     const after = store.activeWorkout()!;
+    const change = { before, after, fromId: 'bench-press', toId: 'incline-press' };
     // Otra pestaña que vuelve a cargar los mismos datos deja otro objeto con el mismo contenido: deshacer sigue valiendo.
-    assert.equal(store.restoreSession(before, JSON.parse(JSON.stringify(after))), true);
+    assert.equal(store.undoSubstitution({ ...change, after: JSON.parse(JSON.stringify(after)) }), true);
     assert.equal(serializeState(store.snapshot()), serializeState({ ...store.snapshot(), activeWorkout: before }), 'back to exactly what it was');
     assert.deepEqual(new WorkoutStore().activeWorkout(), before, 'and it is what gets stored');
 
-    // Si el alumno hizo algo después del cambio, deshacer no lo pisa.
+    // Cambios ajenos al reemplazo se conservan.
+    assert.equal(store.substituteExercise(change.fromId, change.toId), true);
+    const withNote = { ...change, after: store.activeWorkout()! };
+    store.setNotes('Cambio posterior en la sesión');
+    assert.equal(store.canUndoSubstitution(withNote), true);
+    assert.equal(store.undoSubstitution(withNote), true);
+    assert.deepEqual(store.activeWorkout()!.sets, before.sets);
+    assert.equal(store.activeWorkout()!.notes, 'Cambio posterior en la sesión');
+
+    // Si el alumno ya registró una serie del reemplazo, se conserva su registro.
     assert.equal(store.substituteExercise('bench-press', 'incline-press'), true);
     const changed = store.activeWorkout()!;
     store.toggleSet(1);
     const later = store.activeWorkout()!;
-    assert.equal(store.restoreSession(before, changed), false);
-    assert.equal(store.actionError(), 'Ya hubo otros cambios en la sesión: no se pudo deshacer.');
+    assert.equal(store.undoSubstitution({ ...change, after: changed }), false);
+    assert.equal(store.actionError(), 'Las series de esos ejercicios cambiaron. No se pudo deshacer.');
     assert.equal(store.activeWorkout(), later, 'a refused undo changes nothing');
 
     // Tampoco acepta una sesión que no sea la que está en curso, ni datos inválidos.
-    assert.equal(store.restoreSession({ ...before, id: 'otra-sesion' }, later), false);
-    assert.equal(store.restoreSession({ ...before, startedAt: '2020-01-01T00:00:00.000Z' }, later), false);
-    assert.equal(store.restoreSession({ ...before, sets: [] }, later), false);
-    assert.equal(store.restoreSession({ ...before, sets: [{ ...before.sets[0], exerciseId: 'no-existe' }] }, later), false);
+    assert.equal(store.undoSubstitution({ ...change, after: later, before: { ...before, id: 'otra-sesion' } }), false);
+    assert.equal(store.undoSubstitution({ ...change, after: later, before: { ...before, startedAt: '2020-01-01T00:00:00.000Z' } }), false);
+    assert.equal(store.undoSubstitution({ ...change, after: later, before: { ...before, sets: [] } }), false);
+    assert.equal(store.undoSubstitution({ ...change, after: later, before: { ...before, sets: [{ ...before.sets[0], exerciseId: 'no-existe' }] } }), false);
     assert.equal(store.activeWorkout(), later);
     store.discardWorkout();
-    assert.equal(store.restoreSession(before, later), false, 'there has to be a session in progress');
+    assert.equal(store.undoSubstitution(change), false, 'there has to be a session in progress');
   });
 });
 
@@ -788,7 +923,7 @@ test('v2 profiles get focus and place defaults; invalid values are rejected', ()
   delete v2.profile.focus;
   delete v2.profile.place;
   const upgraded = validateState(v2)!;
-  assert.deepEqual([upgraded.version, upgraded.profile.focus, upgraded.profile.place], [7, 'fuerza', 'gimnasio']);
+  assert.deepEqual([upgraded.version, upgraded.profile.focus, upgraded.profile.place], [STATE_VERSION, 'fuerza', 'gimnasio']);
   const bad = createInitialState() as unknown as { profile: { focus: string } };
   bad.profile.focus = 'volar';
   assert.equal(validateState(bad), null);
@@ -800,6 +935,92 @@ test('weekly plan suggestion follows days per week and place', () => {
   assert.deepEqual(suggestWeeklyPlan({ weeklyGoal: 4, place: 'gimnasio' }, routines), ['upper-body', 'lower-body', null, 'upper-body', 'lower-body', null, null]);
   assert.deepEqual(suggestWeeklyPlan({ weeklyGoal: 2, place: 'casa-sin-equipo' }, routines), ['at-home', null, null, 'at-home', null, null, null]);
   assert.deepEqual(suggestWeeklyPlan({ weeklyGoal: 1, place: 'gimnasio' }, [{ id: 'mine' }]), ['mine', null, null, null, null, null, null], 'falls back to existing routines');
+});
+
+test('profile setup adds height to older data and only records the first weight once', () => {
+  withStorage(storage => {
+    const legacy = JSON.parse(serializeState(createInitialState()));
+    legacy.version = 8;
+    delete legacy.profile.heightCm;
+    delete legacy.profile.setupStage;
+    storage.setItem(STORAGE_KEY, JSON.stringify(legacy));
+    const store = new WorkoutStore();
+    assert.equal(store.profile().heightCm, null);
+    assert.equal(store.updateProfile({ heightCm: 320, setupStage: 'week' }, 78), false);
+    assert.deepEqual(store.weights(), []);
+    assert.equal(store.updateProfile({ name: 'Sol', heightCm: 170.5, setupStage: 'week' }, 78), true);
+    const reloaded = new WorkoutStore();
+    assert.equal(reloaded.profile().heightCm, 170.5);
+    assert.equal(reloaded.profile().setupStage, 'week');
+    assert.equal(reloaded.profile().weight, 78);
+    assert.equal(reloaded.weights()[0].date, localDate());
+    assert.equal(reloaded.updateProfile({ heightCm: 171 }, 85), true);
+    assert.deepEqual(reloaded.weights(), store.weights());
+    assert.equal(reloaded.profile().weight, 78);
+  });
+});
+
+test('a starter week uses available equipment and leaves one-off dates intact when replacing a plan', () => {
+  withStorage(() => {
+    const store = new WorkoutStore();
+    const profile = { ...store.profile(), weeklyGoal: 2, place: 'casa-sin-equipo', focus: 'salud' } as const;
+    const proposal = suggestStarterWeek(profile, store.exercises());
+    assert.equal(proposal.plan.filter(Boolean).length, 2);
+    assert.ok(proposal.routines.every(routine => routine.exercises.every(entry =>
+      store.exercises().find(exercise => exercise.id === entry.exerciseId)?.equipment === 'Peso corporal')));
+    const advanced = suggestStarterWeek({ ...profile, focus: 'musculo', level: 'Avanzado' }, store.exercises());
+    assert.notDeepEqual(advanced.routines[0].exercises, proposal.routines[0].exercises);
+
+    const baseline = store.weeklyPlan();
+    assert.equal(store.setWeeklyPlan(2, 'lower-body'), true);
+    assert.equal(store.completeFirstWeek(proposal.routines, { plan: proposal.plan, baseline }), false);
+    assert.equal(store.routines().some(routine => routine.id === proposal.routines[0].id), false);
+    assert.equal(store.scheduleRoutine('2026-11-21', 'full-body'), true);
+    assert.equal(store.completeFirstWeek(proposal.routines, { plan: proposal.plan, baseline: store.weeklyPlan() }), true);
+    const reloaded = new WorkoutStore();
+    assert.deepEqual(reloaded.weeklyPlan(), proposal.plan);
+    assert.equal(reloaded.schedule()[0].routineId, 'full-body');
+    assert.equal(reloaded.profile().setupStage, 'done');
+  });
+});
+
+test('received assignments add copies idempotently and only replace the weekly plan with confirmation', () => {
+  withStorage(() => {
+    const store = new WorkoutStore();
+    const received = { ...store.routines()[0], id: 'asignada-test-1', custom: true };
+    const week = [received.id, null, null, null, null, null, null];
+    assert.equal(store.importTrainingAssignment({ routines: [received], week: null }), true);
+    assert.equal(store.importTrainingAssignment({ routines: [received], week: null }), true);
+    assert.equal(store.routines().filter(routine => routine.id === received.id).length, 1);
+    assert.equal(store.setWeeklyPlan(0, 'upper-body'), true);
+    assert.equal(store.importTrainingAssignment({ routines: [received], week }), false);
+    const confirmed = [...store.weeklyPlan()];
+    assert.equal(store.setWeeklyPlan(1, 'lower-body'), true);
+    assert.equal(store.importTrainingAssignment({ routines: [received], week }, confirmed), false);
+    assert.equal(store.scheduleRoutine('2026-12-15', 'lower-body'), true);
+    assert.equal(store.importTrainingAssignment({ routines: [received], week }, [...store.weeklyPlan()]), true);
+    assert.deepEqual(new WorkoutStore().weeklyPlan(), week);
+    assert.equal(new WorkoutStore().schedule()[0].routineId, 'lower-body');
+  });
+});
+
+test('a recurring routine repeats every week and only changes its selected weekdays', () => {
+  withStorage(() => {
+    const store = new WorkoutStore();
+    const routine = { ...store.routines()[0], id: 'asignada-recurrente', custom: true };
+    assert.equal(store.setWeeklyPlan(1, 'lower-body'), true);
+    assert.equal(store.setWeeklyPlan(2, 'full-body'), true);
+    assert.equal(store.scheduleRoutine('2026-12-16', 'at-home'), true);
+    const assignment = { routines: [routine], week: [routine.id, null, routine.id, null, routine.id, null, null], weekMode: 'merge' as const };
+    assert.equal(store.importTrainingAssignment(assignment), false);
+    assert.equal(store.importTrainingAssignment(assignment, [...store.weeklyPlan()]), true);
+    const state = new WorkoutStore().snapshot();
+    assert.deepEqual(state.weeklyPlan, [routine.id, 'lower-body', routine.id, null, routine.id, null, null]);
+    assert.equal(plannedRoutineId(state, '2026-12-14'), routine.id);
+    assert.equal(plannedRoutineId(state, '2026-12-21'), routine.id);
+    assert.equal(plannedRoutineId(state, '2026-12-16'), 'at-home');
+    assert.equal(plannedRoutineId(state, '2026-12-23'), routine.id);
+  });
 });
 
 test('progression: add load when every set hit the target, keep it otherwise, add a rep for bodyweight', () => {

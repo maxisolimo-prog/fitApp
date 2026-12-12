@@ -2,7 +2,7 @@ import { Component, EventEmitter, Output, computed, effect, inject, input, linke
 import { NgTemplateOutlet } from '@angular/common';
 import type { Exercise, WorkoutSet } from '../core/models';
 import { muscleSentence } from '../core/muscles';
-import { loadHint } from '../load-hint';
+import { isBodyweight, loadHint } from '../load-hint';
 import { WorkoutStore } from '../core/workout-store';
 import { MuscleMapComponent } from './muscle-map.component';
 import { ExerciseFavoriteComponent } from './exercise-favorite.component';
@@ -11,7 +11,7 @@ import { ExerciseDemonstrationComponent } from './exercise-demonstration.compone
 import { EXERCISE_MEDIA } from '../core/exercise-media';
 import { formatDuration, workoutVolume } from '../core/workout-utils';
 
-type DetailTab = 'overview' | 'muscles' | 'history' | 'instructions';
+type DetailTab = 'overview' | 'muscles' | 'progress' | 'history' | 'instructions';
 type Metric = 'weight' | 'volume' | 'reps' | 'duration';
 
 const demonstrations = EXERCISE_MEDIA;
@@ -77,13 +77,19 @@ interface ExerciseSession {
           </div>
         }
 
+        <footer class="exercise-meta"><span>Grupo muscular <strong>{{ exercise().muscle }}</strong></span><span>Equipamiento <strong>{{ exercise().equipment }}</strong></span>@if (loadHint(); as hint) { <span>Carga registrada <strong>{{ bodyweight() ? 'Peso extra (lastre)' : 'Kg ' + hint }}</strong></span> }</footer>
+      </section>
+
+      <section class="tab-panel progress-panel" role="tabpanel" [id]="prefix() + '-panel-progress'"
+        [attr.aria-labelledby]="prefix() + '-tab-progress'" [hidden]="activeTab() !== 'progress'" tabindex="0">
         <div class="progress-header">
-          <div><span class="section-kicker">TUS REGISTROS</span><h3>Evolución</h3></div>
+          <h3>Evolución</h3>
           <label class="metric-field">
             <span class="sr-only">Métrica del gráfico</span>
-            <select [value]="metric()" (change)="setMetric($event)">
-              @if (exercise().tracking !== 'duration') { <option value="weight">Mayor peso</option><option value="volume">Volumen</option><option value="reps">Repeticiones</option> }
-              <option value="duration">Tiempo</option>
+            <select (change)="setMetric($event)">
+              @for (option of metricOptions(); track option) {
+                <option [value]="option" [selected]="metric() === option">{{ metricLabels()[option] }}</option>
+              }
             </select>
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
           </label>
@@ -121,11 +127,10 @@ interface ExerciseSession {
           <div class="empty-progress">
             <svg class="empty-icon" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 8v27h28M15 27l7-8 6 4 8-12"/><circle cx="36" cy="11" r="3"/></svg>
             <h4>Tu progreso empieza con una serie.</h4>
-            <p>Registrá este ejercicio y finalizá tu entrenamiento. Acá vas a ver cómo avanzás, sesión a sesión.</p>
+            <p>Marcá al menos una serie de este ejercicio como completada y tocá «Terminar y guardar». Acá vas a ver cómo avanzás, sesión a sesión.</p>
             <span class="empty-footnote">Todavía no hay registros de {{ exercise().name.toLocaleLowerCase('es') }}.</span>
           </div>
         }
-        <footer class="exercise-meta"><span>Grupo muscular <strong>{{ exercise().muscle }}</strong></span><span>Equipamiento <strong>{{ exercise().equipment }}</strong></span>@if (loadHint(); as hint) { <span>Los kg se anotan <strong>{{ hint }}</strong></span> }</footer>
       </section>
 
       <section class="tab-panel muscles-panel" role="tabpanel" [id]="prefix() + '-panel-muscles'"
@@ -141,13 +146,13 @@ interface ExerciseSession {
 
       <section class="tab-panel history-panel" role="tabpanel" [id]="prefix() + '-panel-history'"
         [attr.aria-labelledby]="prefix() + '-tab-history'" [hidden]="activeTab() !== 'history'" tabindex="0">
-        <div class="panel-heading"><span class="section-kicker">CADA SERIE CUENTA</span><h3>Tu historial</h3><p>Las series completadas de este ejercicio, en un solo lugar.@if (loadHint(); as hint) { Los kg se anotan {{ hint }}. }</p></div>
+        <div class="panel-heading"><span class="section-kicker">CADA SERIE CUENTA</span><h3>Tu historial</h3><p>Las series completadas de este ejercicio, en un solo lugar.@if (bodyweight()) { El lastre es el peso extra que agregaste. } @else if (loadHint(); as hint) { Los kg se anotan {{ hint }}. }</p></div>
         @if (sessions().length) {
-          <div class="history-list">
+          <div class="exercise-history-list">
             @for (session of newestSessions(); track session.id; let first = $first) {
               <details class="history-session" [open]="first">
                 <summary><span><strong>{{ dateLabel(session.date) }}</strong><span>{{ session.routineName }}</span></span><span class="history-summary">{{ session.sets.length }} {{ session.sets.length === 1 ? 'serie' : 'series' }} <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></span></summary>
-                <table><caption class="sr-only">Series de {{ exercise().name }}, {{ dateLabel(session.date) }}</caption><thead><tr><th scope="col">Serie</th><th scope="col">Reps / tiempo</th><th scope="col">Peso</th></tr></thead><tbody>
+                <table><caption class="sr-only">Series de {{ exercise().name }}, {{ dateLabel(session.date) }}</caption><thead><tr><th scope="col">Serie</th><th scope="col">Reps / tiempo</th><th scope="col">{{ bodyweight() ? 'Lastre' : 'Peso' }}</th></tr></thead><tbody>
                   @for (set of session.sets; track $index) {
                     <tr [class.has-note]="!!set.note"><th scope="row"><span class="completed-dot" aria-label="Completada"></span>{{ set.setNumber }}</th><td>{{ set.durationSeconds === undefined ? set.reps : durationLabel(set.durationSeconds) }}</td><td>{{ set.durationSeconds === undefined ? formatNumber(set.weight) + ' kg' : '—' }}</td></tr>
                     @if (set.note) { <tr class="set-note"><td colspan="3"><span class="sr-only">Comentario: </span>{{ set.note }}</td></tr> }
@@ -188,7 +193,7 @@ interface ExerciseSession {
     button,a,select,summary{transition:background-color 160ms ease-out,color 160ms ease-out,border-color 160ms ease-out}
     .exercise-detail{width:100%;max-width:720px;margin:0 auto;background:var(--detail-bg);border:1px solid var(--detail-line);border-radius:20px;overflow:hidden;color:var(--detail-text)}
     .detail-header{display:flex;gap:17px;align-items:flex-start;padding:28px 30px 23px}
-    .back-button{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;margin-top:5px;border:1px solid var(--detail-line);border-radius:50%;color:var(--detail-text);background:transparent}
+    .back-button{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;margin-top:5px;border:1px solid var(--detail-line);border-radius:50%;color:var(--detail-text);background:transparent}
     .back-button:hover{background:var(--detail-surface);border-color:var(--detail-muted)}
     .back-button svg{width:22px;height:22px}
     .heading-copy{min-width:0;flex:1}.eyebrow,.section-kicker{font-size:10px;font-weight:650;letter-spacing:.13em;line-height:1.6;color:var(--detail-muted)}
@@ -202,7 +207,7 @@ interface ExerciseSession {
     .tab-panel .demonstration-heading{margin:0 0 12px}
     .movement-panel{background:var(--detail-deep);border-radius:12px;padding:22px}.movement-panel>p{margin:12px 0 14px;font-size:15px;line-height:1.65;max-width:50ch}
     .inline-action{display:inline-flex;align-items:center;gap:16px;background:none;border:0;padding:10px 0;color:var(--detail-accent);font-size:13px;font-weight:600;text-decoration:none}.inline-action:hover{color:var(--detail-text)}.inline-action>span{font-size:18px}
-    .progress-header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:32px;margin-bottom:22px}h3{font-size:20px;letter-spacing:-.025em;font-weight:600;margin:3px 0 0;line-height:1.3}
+    .progress-panel{padding-bottom:24px}.progress-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:22px}h3{font-size:20px;letter-spacing:-.025em;font-weight:600;margin:3px 0 0;line-height:1.3}
     .metric-field{position:relative;display:block;flex-shrink:0}.metric-field select{appearance:none;-webkit-appearance:none;border:1px solid var(--detail-line);border-radius:7px;background:var(--detail-bg);color:var(--detail-text);padding:11px 35px 11px 12px;font-size:12px;min-height:42px;cursor:pointer}.metric-field select:hover{border-color:var(--detail-muted)}.metric-field>svg{position:absolute;pointer-events:none;right:11px;top:14px;width:14px;height:14px;color:var(--detail-muted)}.metric-field option{background:var(--detail-bg)}
     .record-line{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:14px}.record-label{color:var(--detail-muted);font-size:11px}.record-line p{margin:5px 0 0;line-height:1.2}.record-line p strong{font-size:36px;letter-spacing:-.045em;font-weight:580;font-variant-numeric:tabular-nums}.record-line p>span{color:var(--detail-muted);font-size:14px}.session-count{color:var(--detail-muted);font-size:11px;text-align:right;line-height:1.6;padding-bottom:4px}
     .chart-container{width:100%;margin-top:8px}.progress-chart{display:block;width:100%;height:auto;overflow:visible}.chart-grid{stroke:var(--detail-line);stroke-width:1;stroke-dasharray:3 5}.axis-text{font-family:inherit;font-size:10px;fill:var(--detail-muted)}.chart-line{fill:none;stroke:var(--detail-accent);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}.chart-point{fill:var(--detail-bg);stroke:var(--detail-accent);stroke-width:2}
@@ -213,12 +218,12 @@ interface ExerciseSession {
     .panel-heading{padding:3px 0 24px}.panel-heading h3{margin-top:5px}.panel-heading>p{color:var(--detail-muted);font-size:13px;line-height:1.7;margin:9px 0 0;max-width:52ch}.history-panel,.instructions-panel,.muscles-panel{padding-bottom:28px}
     .muscle-lists{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:22px 0 0;padding-top:20px;border-top:1px solid var(--detail-line)}.muscle-lists div{min-width:0}.muscle-lists dt{display:flex;align-items:center;gap:8px;color:var(--detail-muted);font-size:11px;line-height:1.5}.muscle-lists dd{margin:6px 0 0;color:var(--detail-text);font-size:14px;font-weight:500;line-height:1.45}
     .swatch{flex-shrink:0;width:12px;height:12px;border-radius:3px}.swatch-primary{background:var(--detail-accent)}.swatch-secondary{border:1.5px solid var(--detail-accent);background:color-mix(in srgb,var(--detail-accent) 16%,transparent)}
-    .history-list{border-top:1px solid var(--detail-line)}.history-session{border-bottom:1px solid var(--detail-line)}.history-session>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:20px 0;cursor:pointer}.history-session>summary::-webkit-details-marker{display:none}.history-session>summary>span:first-child{display:flex;flex-direction:column;gap:6px}.history-session>summary strong{font-size:14px;font-weight:550}.history-session>summary>span>span{color:var(--detail-muted);font-size:11px}.history-summary{display:flex;gap:14px;align-items:center;flex-shrink:0;color:var(--detail-muted);font-size:11px}.history-summary svg{width:15px;height:15px;transition:transform 160ms ease-out}.history-session[open] .history-summary svg{transform:rotate(180deg)}
+    .exercise-history-list{border-top:1px solid var(--detail-line);background:var(--detail-bg);color:var(--detail-text)}.history-session{border-bottom:1px solid var(--detail-line)}.history-session>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:20px 0;cursor:pointer}.history-session>summary::-webkit-details-marker{display:none}.history-session>summary>span:first-child{display:flex;flex-direction:column;gap:6px}.history-session>summary strong{font-size:14px;font-weight:550}.history-session>summary>span>span{color:var(--detail-muted);font-size:11px}.history-summary{display:flex;gap:14px;align-items:center;flex-shrink:0;color:var(--detail-muted);font-size:11px}.history-summary svg{width:15px;height:15px;transition:transform 160ms ease-out}.history-session[open] .history-summary svg{transform:rotate(180deg)}
     table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums}th,td{padding:11px 10px;text-align:right;border-bottom:1px solid var(--detail-line)}th:first-child,td:first-child{text-align:left;padding-left:0}th:last-child,td:last-child{padding-right:0}thead th{font-weight:500;color:var(--detail-muted);font-size:10px}tbody th{font-weight:500}.completed-dot{display:inline-block;width:5px;height:5px;vertical-align:middle;border-radius:50%;background:var(--detail-accent);margin-right:12px}tr.has-note>*{border-bottom:0}.set-note td{padding:0 0 11px;text-align:left;color:var(--detail-muted);font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}.history-total{display:flex;justify-content:space-between;gap:18px;padding:16px 0 20px;font-size:11px;color:var(--detail-muted)}.history-total strong{font-size:12px;color:var(--detail-text);font-weight:500}.history-empty{margin-top:3px;padding-top:28px}.empty-mark{font-size:39px;font-weight:400;letter-spacing:-.06em;color:var(--detail-accent);margin-bottom:18px;line-height:1}.history-empty .inline-action{margin-top:14px}
     .instruction-list{list-style:none;padding:0;margin:0}.instruction-list li{display:flex;align-items:flex-start;gap:20px;padding:22px 0;border-top:1px solid var(--detail-line)}.step-number{color:var(--detail-accent);font-size:14px;font-variant-numeric:tabular-nums;font-weight:500;line-height:1.75;padding-top:1px;min-width:22px}.instruction-list p{margin:0;color:var(--detail-text);font-size:14px;line-height:1.75;max-width:56ch}
     .technique-note{color:var(--detail-muted);font-size:11px;line-height:1.7;margin:24px 0 0;max-width:58ch}
     .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-    @media(max-width:540px){.exercise-detail{border-radius:16px}.detail-header{padding:22px 20px 20px;gap:12px}.back-button{flex-basis:36px;width:36px;height:36px}.heading-copy h2{font-size:23px}.eyebrow,.section-kicker{font-size:9px}.detail-tabs{padding:0 20px;gap:18px}.detail-tabs button{font-size:12px}.tab-panel{padding:22px 20px 0}.history-panel,.instructions-panel,.muscles-panel{padding-bottom:24px}.muscle-lists{gap:14px}.muscle-lists dd{font-size:13px}.progress-header{margin-top:28px;gap:10px}h3{font-size:18px}.metric-field select{padding-left:10px;font-size:11px}.record-line p strong{font-size:32px}.session-count{max-width:100px}.chart-footer{font-size:9px}.empty-progress{padding:24px 14px}.empty-progress h4{font-size:15px}.empty-progress p{font-size:12px}.instruction-list li{gap:15px}.instruction-list p{font-size:13px}}
+    @media(max-width:540px){.exercise-detail{border-radius:16px}.detail-header{padding:22px 20px 20px;gap:12px}.heading-copy h2{font-size:23px}.eyebrow,.section-kicker{font-size:9px}.detail-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:0 8px;gap:0}.detail-tabs button{font-size:11px}.tab-panel{padding:22px 20px 0}.history-panel,.instructions-panel,.muscles-panel,.progress-panel{padding-bottom:24px}.muscle-lists{gap:14px}.muscle-lists dd{font-size:13px}h3{font-size:18px}.metric-field select{padding-left:10px;font-size:11px}.record-line p strong{font-size:32px}.session-count{max-width:100px}.chart-footer{font-size:9px}.empty-progress{padding:24px 14px}.empty-progress h4{font-size:15px}.empty-progress p{font-size:12px}.instruction-list li{gap:15px}.instruction-list p{font-size:13px}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
   `,
 })
@@ -231,11 +236,11 @@ export class ExerciseDetailComponent {
   readonly store = inject(WorkoutStore);
   readonly activeTab = linkedSignal(() => this.initialTab());
   readonly demonstration = computed(() => demonstrations[this.exercise().id]);
-  readonly metric = linkedSignal<Metric>(() => this.exercise().tracking === 'duration' ? 'duration' : 'weight');
   readonly durationLabel = formatDuration;
   readonly tabs: { id: DetailTab; label: string }[] = [
     { id: 'overview', label: 'Resumen' },
     { id: 'muscles', label: 'Músculos' },
+    { id: 'progress', label: 'Evolución' },
     { id: 'history', label: 'Historial' },
     { id: 'instructions', label: 'Técnica' },
   ];
@@ -243,6 +248,7 @@ export class ExerciseDetailComponent {
   readonly musclesOpened = signal(false);
   /** Qué representa el número de Kg en este ejercicio ("por mancuerna", "con la barra incluida") o ''. */
   readonly loadHint = computed(() => loadHint(this.exercise().equipment));
+  readonly bodyweight = computed(() => isBodyweight(this.exercise().equipment));
   readonly primaryNames = computed(() => muscleSentence(this.exercise().primaryMuscles));
   readonly secondaryNames = computed(() => muscleSentence(this.exercise().secondaryMuscles));
   readonly prefix = computed(() => `exercise-detail-${this.exercise().id}`);
@@ -259,12 +265,24 @@ export class ExerciseDetailComponent {
     })
     .filter((session) => session.sets.length > 0)
     .sort((a, b) => Date.parse(a.date) - Date.parse(b.date)));
+  readonly hasRecordedLastre = computed(() => this.bodyweight() && this.sessions().some((session) => session.weight > 0));
+  readonly metric = linkedSignal<Metric>(() => {
+    if (this.exercise().tracking === 'duration') return 'duration';
+    return this.bodyweight() && !this.hasRecordedLastre() ? 'reps' : 'weight';
+  });
+  readonly metricOptions = computed<Metric[]>(() => this.exercise().tracking === 'duration' ? ['duration']
+    : this.bodyweight() ? ['reps', 'weight', 'volume', 'duration'] : ['weight', 'volume', 'reps', 'duration']);
+  readonly metricLabels = computed(() => ({
+    weight: this.bodyweight() ? 'Mayor lastre' : 'Mayor peso',
+    volume: this.bodyweight() ? 'Volumen con lastre' : 'Volumen',
+    reps: 'Repeticiones', duration: 'Tiempo',
+  }));
   readonly newestSessions = computed(() => [...this.sessions()].reverse());
   readonly recentSessions = computed(() => this.sessions().slice(-12));
-  readonly metricLabel = computed(() => ({ weight: 'Mayor peso', volume: 'Volumen', reps: 'Repeticiones', duration: 'Tiempo' })[this.metric()]);
-  readonly bestLabel = computed(() => ({ weight: 'Mayor peso registrado', volume: 'Mayor volumen en una sesión', reps: 'Más repeticiones en una sesión', duration: 'Mayor tiempo registrado en una sesión' })[this.metric()]);
+  readonly metricLabel = computed(() => this.metricLabels()[this.metric()]);
+  readonly bestLabel = computed(() => ({ weight: `${this.metricLabels().weight} registrado`, volume: `Mayor ${this.metricLabels().volume.toLowerCase()} en una sesión`, reps: 'Más repeticiones en una sesión', duration: 'Mayor tiempo registrado en una sesión' })[this.metric()]);
   readonly unit = computed(() => this.metric() === 'duration' ? 'min' : this.metric() === 'reps' ? 'reps' : 'kg');
-  readonly metricExplanation = computed(() => ({ weight: 'Carga máxima por sesión', volume: 'Peso × repeticiones completadas', reps: 'Total de repeticiones completadas', duration: 'Duración registrada, no tiempo entre series' })[this.metric()]);
+  readonly metricExplanation = computed(() => ({ weight: this.bodyweight() ? 'Lastre máximo por sesión' : 'Carga máxima por sesión', volume: `${this.bodyweight() ? 'Lastre' : 'Peso'} × repeticiones completadas`, reps: 'Total de repeticiones completadas', duration: 'Duración registrada, no tiempo entre series' })[this.metric()]);
   readonly bestValue = computed(() => this.sessions().reduce((best, session) => Math.max(best, session[this.metric()]), 0));
   readonly chartMaximum = computed(() => {
     const maximum = this.recentSessions().reduce((best, session) => Math.max(best, session[this.metric()]), 0);
@@ -311,7 +329,7 @@ export class ExerciseDetailComponent {
     this.selectTab(this.tabs[next].id);
   }
 
-  formatNumber(value: number): string { return new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 }).format(value); }
+  formatNumber(value: number): string { return new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(value); }
   compactNumber(value: number): string { return new Intl.NumberFormat('es-AR', { notation: value >= 10_000 ? 'compact' : 'standard', maximumFractionDigits: value < 10 ? 1 : 0 }).format(value); }
   dateLabel(value: string): string { return new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(value)); }
   shortDate(value: string): string { return new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'short' }).format(new Date(value)); }

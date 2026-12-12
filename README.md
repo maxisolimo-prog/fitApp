@@ -21,6 +21,8 @@ npm run preview
 
 Los dos servidores usan el puerto 4200: detener uno antes de iniciar el otro. El service worker se activa en producción bajo HTTPS o localhost. La posibilidad de instalar depende del navegador. Las fotos y la interfaz se almacenan para uso sin conexión tras la primera carga; los enlaces de demostraciones externas requieren conexión.
 
+Para revisar con datos ficticios, ejecutar `npm run build` y `npm run preview:qa`. Abrir `http://localhost:4202/qa/iniciar.html`. La muestra se carga una vez por origen en un navegador sin datos de FitApp. Para probar cuentas, configurar `QA_API_URL` con una API local que use una base exclusiva de QA, por ejemplo `http://127.0.0.1:3402`. El recorrido de prueba está en [el plan de verificación](docs/PLAN-2026-11-21.md#recorrido-de-qa).
+
 ## Funciones implementadas
 
 - Cuatro plantillas iniciales y 48 ejercicios en 9 grupos musculares, con indicaciones en español (a validar con un profesional).
@@ -30,7 +32,7 @@ Los dos servidores usan el puerto 4200: detener uno antes de iniciar el otro. El
 - Programa de sesiones en orden, con avance al guardar, pausa y reanudación, independiente del calendario.
 - Favoritos, reemplazos y mapa muscular semanal.
 - Historial y estadísticas calculadas a partir de series marcadas como completas.
-- Fichas de ejercicios con Resumen, Historial y Cómo hacerlo.
+- Fichas de ejercicios con Resumen, Músculos, Evolución, Historial y Técnica.
 - Registro de peso corporal y objetivo semanal.
 - Perfil local, exportación e importación JSON con validación.
 - Estado de almacenamiento visible y manejo de datos corruptos.
@@ -39,7 +41,7 @@ No hay entrenamientos ni pesos personales inventados. Las cargas iniciales son c
 
 ## Alcance de esta versión
 
-La app funciona sin cuenta, con los datos en el navegador. Desde Perfil se puede crear una cuenta (email y contraseña) para guardar los datos en el servidor y usarlos en otros dispositivos: ver `docs/API.md` para la API Express + MySQL. No incluye Google Login, recuperación de contraseña, cobros ni portales de entrenador o administrador. El coach opcional usa Gemini, con cuenta y límites, cuando se configura en el servidor; ver `docs/COACH-IA.md`. Sin cuenta, borrar los datos del navegador los elimina: se puede descargar una copia desde Perfil.
+La app funciona sin cuenta, con los datos en el navegador. Una cuenta permite sincronizar los datos entre dispositivos y vincular alumnos y entrenadores. Desde **Mis alumnos** se crean invitaciones y se asignan rutinas o semanas. El alumno decide si comparte su medición de peso más reciente. La API y las integraciones opcionales se describen en `docs/API.md`. El coach opcional usa Gemini, con cuenta y límites, cuando se configura en el servidor. Ver `docs/COACH-IA.md`. Sin cuenta, borrar los datos del navegador los elimina. Se puede descargar una copia desde Perfil.
 
 Los 48 ejercicios tienen demostraciones originales locales y poster; 47 ofrecen GIF descargable. Se pueden ver en Biblioteca, rutinas, sesión y `/exercise-demos/index.html`. Son bucles de poses ilustradas, con revisión técnica profesional pendiente. Fuentes y prompts en `docs/ASSETS.md`.
 

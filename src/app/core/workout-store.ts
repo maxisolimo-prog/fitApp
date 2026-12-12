@@ -1,10 +1,11 @@
 import { computed, Injectable, signal } from '@angular/core';
-import type { Profile, Routine, ScheduledWorkout, WeeklyPlan, WeightRecord, Workout, WorkoutSet, TrainingProgram } from './models';
+import type { Profile, Routine, ScheduledWorkout, WeeklyPlan, WeightRecord, Workout, WorkoutSet, TrainingProgram, PreviousWeek } from './models';
 import { advanceProgram, canPreserveProgramProgress, validateProgram } from './training-program';
 import { seedExercises } from './seed';
+import { assignmentWeek, type TrainingAssignment } from './training-team';
 import {
-  buildWorkout, cleanSetNote, completeWorkout, createInitialState, deserializeState, FitAppState, isNewerVersion,
-  localDate, parseLocalDate, removeRoutine, serializeState, SET_NOTE_MAX, STORAGE_KEY, substituteExercise,
+  BODY_WEIGHT, buildWorkout, cleanSetNote, completeWorkout, createInitialState, deserializeState, FitAppState, FREE_WORKOUT_ROUTINE_ID, isFactoryState, isNewerVersion,
+  lastSetsFor, localDate, parseLocalDate, removeRoutine, serializeState, SET_NOTE_MAX, STATE_VERSION, STORAGE_KEY, substituteExercise,
   validateProfile, validateRoutine, validateState, validateWorkout, validSetValues, weekDates,
 } from './workout-utils';
 
@@ -19,6 +20,15 @@ export interface SyncMeta {
   dirty: boolean;
   /** false after the session expired: revision and dirty are kept so signing in again does not conflict. */
   signedIn: boolean;
+  /** Last successful exchange with the account, in UTC. Older devices may omit it. */
+  lastSyncedAt?: string;
+}
+
+export interface WorkoutSubstitution {
+  before: Workout;
+  after: Workout;
+  fromId: string;
+  toId: string;
 }
 
 function parseSyncMeta(value: unknown): SyncMeta | null {
@@ -28,7 +38,11 @@ function parseSyncMeta(value: unknown): SyncMeta | null {
   if (typeof meta['email'] !== 'string' || meta['email'].length > 254 || typeof meta['dirty'] !== 'boolean'
     || typeof meta['signedIn'] !== 'boolean'
     || !(revision === null || (typeof revision === 'number' && Number.isInteger(revision) && revision >= 0))) return null;
-  return { email: meta['email'], revision, dirty: meta['dirty'], signedIn: meta['signedIn'] };
+  const lastSyncedAt = meta['lastSyncedAt'];
+  return {
+    email: meta['email'], revision, dirty: meta['dirty'], signedIn: meta['signedIn'],
+    ...(typeof lastSyncedAt === 'string' && Number.isFinite(Date.parse(lastSyncedAt)) ? { lastSyncedAt } : {}),
+  };
 }
 
 const NEWER_VERSION = 'Estos datos se guardaron con una versión más nueva de la app. Actualizá la app para seguir: hasta entonces no se guarda ningún cambio, así no se pisa nada.';
@@ -69,6 +83,7 @@ export class WorkoutStore {
   readonly history = signal<Workout[]>([]);
   readonly schedule = signal<ScheduledWorkout[]>([]);
   readonly weeklyPlan = signal<WeeklyPlan>(createInitialState().weeklyPlan);
+  readonly previousWeeks = signal<PreviousWeek[]>([]);
   readonly weights = signal<WeightRecord[]>([]);
   readonly activeWorkout = signal<Workout | null>(null);
   readonly favoriteExerciseIds = signal<string[]>([]);
@@ -86,7 +101,9 @@ export class WorkoutStore {
   });
 
   /** Account sync bookkeeping; null when this device does not follow an account (or its data could not be read). */
-  private sync: SyncMeta | null = null;
+  private readonly syncState = signal<SyncMeta | null>(null);
+  private get sync(): SyncMeta | null { return this.syncState(); }
+  private set sync(value: SyncMeta | null) { this.syncState.set(value); }
   /** Lo guardado es de una versión más nueva: esta app no escribe nada encima hasta que se actualice. */
   private frozen = false;
 
@@ -119,27 +136,37 @@ export class WorkoutStore {
     return true;
   }
 
-  updateProfile(patch: Partial<Profile>): boolean {
+  hasTrainingData(): boolean { return !isFactoryState(this.state()); }
+
+  updateProfile(patch: Partial<Profile>, initialWeight: number | null = null): boolean {
+    if (this.frozen && (initialWeight !== null || patch.setupStage === 'week' || patch.setupStage === 'done')) return this.fail(NEWER_VERSION);
     const current = this.profile();
+    const recordInitialWeight = initialWeight !== null && !this.weights().length;
     const validated = validateProfile({
-      name: patch.name ?? current.name, goal: patch.goal ?? current.goal,
-      level: patch.level ?? current.level, weeklyGoal: patch.weeklyGoal ?? current.weeklyGoal,
-      weight: patch.weight === undefined ? current.weight : patch.weight,
-      focus: patch.focus ?? current.focus, place: patch.place ?? current.place,
+      ...current, ...patch, weight: recordInitialWeight ? initialWeight : (patch.weight === undefined ? current.weight : patch.weight),
     });
-    if (!validated) return this.fail('Revisá tu nombre, objetivo y cantidad de entrenamientos semanales.');
+    if (!validated) return this.fail('Revisá los datos del perfil.');
+    if (recordInitialWeight) this.weights.set([{ id: this.id('weight'), date: localDate(), weight: initialWeight }]);
     this.profile.set(validated);
     this.persist();
     return true;
   }
 
   saveRoutine(routine: Routine): boolean {
+    if (this.frozen) return this.fail(NEWER_VERSION);
     const validated = validateRoutine(routine);
     if (!validated) return this.fail('Revisá el nombre y los ejercicios de la rutina. Las series y repeticiones deben ser válidas.');
     const exists = this.routines().some((entry) => entry.id === validated.id);
     if (!exists && this.routines().length >= 200) return this.fail('Alcanzaste el límite de 200 rutinas.');
-    this.routines.update((entries) => exists ? entries.map((entry) => entry.id === validated.id ? validated : entry) : [...entries, validated]);
-    this.persist();
+    const previous = this.routines();
+    const meta = this.sync;
+    this.routines.set(exists ? previous.map(entry => entry.id === validated.id ? validated : entry) : [...previous, validated]);
+    this.persist(true, true);
+    if (this.storageError()) {
+      this.routines.set(previous);
+      this.sync = meta;
+      return this.fail('No se pudo guardar. Conservamos el borrador. Revisá el espacio disponible y volvé a intentar.');
+    }
     return true;
   }
 
@@ -150,7 +177,7 @@ export class WorkoutStore {
     const next = removeRoutine(this.state(), id);
     this.routines.set(next.routines);
     this.schedule.set(next.schedule);
-    this.weeklyPlan.set(next.weeklyPlan);
+    this.replaceWeek(next.weeklyPlan);
     this.persist();
     return true;
   }
@@ -171,13 +198,87 @@ export class WorkoutStore {
     this.persist();
   }
 
+  /** Only the first change of the day closes a past plan. Exceptions stay independent. */
+  private replaceWeek(plan: WeeklyPlan) {
+    const until = localDate();
+    const previous = this.weeklyPlan();
+    if (previous.every((id,i) => id === plan[i])) return;
+    this.previousWeeks.update(history => {
+      const past = history.filter(row => row.until <= until);
+      if (past.at(-1)?.until !== until) past.push({until, plan:[...previous]});
+      if (past.at(-1)?.plan.every((id,i)=>id === plan[i])) past.pop();
+      return past;
+    });
+    this.weeklyPlan.set([...plan]);
+  }
+
   /** Replaces the whole weekly plan (e.g. the suggestion from the profile). */
   applyWeeklyPlan(plan: WeeklyPlan): boolean {
-    if (!Array.isArray(plan) || plan.length !== 7
-      || !plan.every((slot) => slot === null || this.routines().some((routine) => routine.id === slot))) return this.fail('La semana sugerida no es válida.');
-    this.weeklyPlan.set([...plan]);
+    if (this.frozen) return this.fail(NEWER_VERSION);
+    if (!this.validWeeklyPlan(plan, this.routines())) return this.fail('La semana sugerida no es válida.');
+    this.replaceWeek(plan);
     this.persist();
     return true;
+  }
+
+  /** Save only the selected suggestions, along with the plan or active workout, in one update. */
+  completeFirstWeek(proposals: readonly Routine[], action: { plan: WeeklyPlan; baseline: WeeklyPlan } | { startId: string }): boolean {
+    if (this.frozen) return this.fail(NEWER_VERSION);
+    const routines = this.withNewRoutines(proposals);
+    if (!routines) return false;
+
+    if ('plan' in action) {
+      if (this.weeklyPlan().some((slot, day) => slot !== action.baseline[day])) {
+        return this.fail('Tu semana tipo cambió. Revisá la propuesta antes de volver a guardar.');
+      }
+      if (!this.validWeeklyPlan(action.plan, routines)) return this.fail('La semana sugerida no es válida.');
+      this.replaceWeek(action.plan);
+    } else {
+      if (this.activeWorkout()) return this.fail('Ya tenés una sesión en curso.');
+      const routine = routines.find(entry => entry.id === action.startId);
+      if (!routine) return this.fail('No encontramos esa rutina.');
+      this.beginRoutine(routine);
+    }
+    this.routines.set(routines);
+    this.profile.update(profile => ({ ...profile, setupStage: 'done' }));
+    this.persist();
+    return true;
+  }
+
+  importTrainingAssignment(assignment: Pick<TrainingAssignment, 'routines' | 'week' | 'weekMode'>, expectedWeek?: WeeklyPlan): boolean {
+    if (this.frozen) return this.fail(NEWER_VERSION);
+    const routines = this.withNewRoutines(assignment.routines);
+    if (!routines) return false;
+    const current = this.weeklyPlan();
+    const week = assignmentWeek(assignment, current);
+    if (week) {
+      if (!this.validWeeklyPlan(week, routines)) return this.fail('La semana asignada no es válida.');
+      if (current.some((slot, index) => slot !== null && slot !== week[index])
+        && (!expectedWeek || current.some((slot, index) => slot !== expectedWeek[index]))) {
+        return this.fail('Tu semana tipo cambió. Confirmá qué semana querés usar.');
+      }
+      this.replaceWeek(week);
+    }
+    this.routines.set(routines);
+    this.persist();
+    return true;
+  }
+
+  private withNewRoutines(proposals: readonly Routine[]): Routine[] | null {
+    const routines = [...this.routines()];
+    for (const proposal of proposals) {
+      if (routines.some(routine => routine.id === proposal.id)) continue;
+      const routine = validateRoutine(proposal);
+      if (!routine) { this.fail('No se pudo usar una de las rutinas propuestas.'); return null; }
+      routines.push(routine);
+    }
+    if (routines.length > 200) { this.fail('Alcanzaste el límite de 200 rutinas.'); return null; }
+    return routines;
+  }
+
+  private validWeeklyPlan(plan: WeeklyPlan, routines: readonly Routine[]): boolean {
+    return Array.isArray(plan) && plan.length === 7
+      && plan.every(slot => slot === null || routines.some(routine => routine.id === slot));
   }
 
   /** Sets the load of every not-yet-completed set of an exercise in the session (applying a suggestion). */
@@ -204,16 +305,50 @@ export class WorkoutStore {
   setWeeklyPlan(weekday: number, routineId: string | null): boolean {
     if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6
       || (routineId !== null && !this.routines().some((routine) => routine.id === routineId))) return this.fail('Elegí un día y una rutina válidos.');
-    this.weeklyPlan.update((plan) => plan.map((slot, index) => index === weekday ? routineId : slot));
-    this.persist();
-    return true;
+    return this.applyWeeklyPlan(this.weeklyPlan().map((slot,index) => index === weekday ? routineId : slot));
   }
 
   startWorkout(routineId: string): boolean {
     if (this.activeWorkout()) return this.fail('Ya tenés un entrenamiento en curso. Retomalo o descartalo antes de empezar otro.');
     const routine = this.routines().find((entry) => entry.id === routineId);
     if (!routine) return this.fail('No encontramos esa rutina.');
+    this.beginRoutine(routine);
+    this.persist();
+    return true;
+  }
+
+  private beginRoutine(routine: Routine): void {
     this.activeWorkout.set(buildWorkout(routine, this.id('workout'), undefined, this.history()));
+  }
+
+  startFreeWorkout(): boolean {
+    if (this.frozen) return this.fail(NEWER_VERSION);
+    if (this.activeWorkout()) return this.fail('Ya tenés un entrenamiento en curso.');
+    this.activeWorkout.set({
+      id: this.id('workout'), routineId: FREE_WORKOUT_ROUTINE_ID, routineName: 'Entrenamiento rápido',
+      startedAt: new Date().toISOString(), finishedAt: null, sets: [],
+    });
+    this.persist();
+    return true;
+  }
+
+  addFreeWorkoutExercise(exerciseId: string): boolean {
+    if (this.frozen) return this.fail(NEWER_VERSION);
+    const workout = this.activeWorkout();
+    if (!workout || workout.routineId !== FREE_WORKOUT_ROUTINE_ID || workout.programStep) return this.fail('Abrí un entrenamiento rápido para agregar ejercicios.');
+    const exercise = this.exercises().find(entry => entry.id === exerciseId);
+    if (!exercise) return this.fail('No encontramos ese ejercicio.');
+    if (workout.sets.some(set => set.exerciseId === exerciseId)) return this.fail('Ese ejercicio ya está en la sesión.');
+    const timed = exercise.tracking === 'duration';
+    const previous = lastSetsFor(this.history(), exerciseId).find(set => (set.durationSeconds !== undefined) === timed);
+    const first: WorkoutSet = {
+      exerciseId, exerciseName: exercise.name, setNumber: 1,
+      reps: timed ? 0 : previous?.reps ?? 10, weight: timed ? 0 : previous?.weight ?? 0, completed: false,
+      ...(timed ? { durationSeconds: previous?.durationSeconds ?? 1200 } : {}),
+    };
+    const next = validateWorkout({ ...workout, sets: [...workout.sets, first] }, true);
+    if (!next) return this.fail('No se pudo agregar el ejercicio.');
+    this.activeWorkout.set(next);
     this.persist();
     return true;
   }
@@ -354,20 +489,33 @@ export class WorkoutStore {
     return true;
   }
 
-  /**
-   * Vuelve la sesión en curso a un estado anterior de esa misma sesión: es el "Deshacer" de un cambio de ejercicio.
-   * Solo vale si la sesión sigue exactamente como quedó después de ese cambio (`expected`): deshacer no puede pisar
-   * nada que el alumno haya hecho después. Se compara el contenido, no el objeto: otra pestaña puede haber vuelto a
-   * cargar los mismos datos.
-   */
-  restoreSession(previous: Workout, expected: Workout): boolean {
-    const workout = this.activeWorkout();
-    if (!workout || JSON.stringify(workout) !== JSON.stringify(expected)) return this.fail('Ya hubo otros cambios en la sesión: no se pudo deshacer.');
-    const checked = validateWorkout(previous, true);
-    if (!checked || checked.id !== workout.id || checked.startedAt !== workout.startedAt) return this.fail('No se pudo deshacer el cambio.');
-    this.activeWorkout.set(checked);
+  canUndoSubstitution(change: WorkoutSubstitution): boolean {
+    return this.restoredSubstitution(change) !== null;
+  }
+
+  undoSubstitution(change: WorkoutSubstitution): boolean {
+    if (this.frozen) return this.fail(NEWER_VERSION);
+    const restored = this.restoredSubstitution(change);
+    if (!restored) return this.fail('Las series de esos ejercicios cambiaron. No se pudo deshacer.');
+    this.activeWorkout.set(restored);
     this.persist();
     return true;
+  }
+
+  /** Compare only the affected exercises and leave subsequent edits elsewhere in the session intact. */
+  private restoredSubstitution({before, after, fromId, toId}: WorkoutSubstitution): Workout | null {
+    const workout = this.activeWorkout();
+    if (!workout || before.id !== workout.id || after.id !== workout.id
+      || before.startedAt !== workout.startedAt || after.startedAt !== workout.startedAt) return null;
+    const affected = (set: WorkoutSet) => set.exerciseId === fromId || set.exerciseId === toId;
+    const original = before.sets.filter(affected);
+    const expected = after.sets.filter(affected);
+    const current = workout.sets.filter(affected);
+    if (fromId === toId || original.length !== expected.length
+      || original.some(set => set.exerciseId !== fromId) || !expected.some(set => set.exerciseId === toId)
+      || JSON.stringify(current) !== JSON.stringify(expected)) return null;
+    let index = 0;
+    return validateWorkout({ ...workout, sets: workout.sets.map(set => affected(set) ? original[index++] : set) }, true);
   }
 
   /** Free-text notes for the session in progress (kept when it is saved). */
@@ -382,6 +530,7 @@ export class WorkoutStore {
   }
 
   finishWorkout(): Workout | null {
+    if (this.frozen) { this.fail(NEWER_VERSION); return null; }
     if (this.history().length >= 10_000) {
       this.fail('Alcanzaste el límite de entrenamientos guardados. Exportá una copia de tus datos.');
       return null;
@@ -405,7 +554,8 @@ export class WorkoutStore {
   }
 
   addWeight(value: number, date = localDate()): boolean {
-    if (!Number.isFinite(value) || value < 1 || value > 500 || !parseLocalDate(date)) return this.fail('Ingresá un peso entre 1 y 500 kg y una fecha válida.');
+    if (this.frozen) return this.fail(NEWER_VERSION);
+    if (!Number.isFinite(value) || value < BODY_WEIGHT.min || value > BODY_WEIGHT.max || !parseLocalDate(date)) return this.fail('Ingresá un peso entre 1 y 500 kg y una fecha válida.');
     const previous = this.weights().find((entry) => entry.date === date);
     if (!previous && this.weights().length >= 10_000) return this.fail('Alcanzaste el límite de registros de peso.');
     this.weights.update((entries) => [...entries.filter((entry) => entry.date !== date), { id: previous?.id ?? this.id('weight'), date, weight: value }].sort((a, b) => a.date.localeCompare(b.date)));
@@ -415,11 +565,49 @@ export class WorkoutStore {
     return true;
   }
 
+  /** Add performed reps as one change; already-completed sets are never overwritten. */
+  recordExerciseSets(exerciseId: string, reps: readonly number[], weight?: number): boolean {
+    if (this.frozen) return this.fail(NEWER_VERSION);
+    const exercise = this.exercises().find(entry => entry.id === exerciseId);
+    if (!exercise || exercise.tracking === 'duration' || !reps.length || reps.length > 30
+      || reps.some(value => !validSetValues(value, weight ?? 0))) return this.fail('Revisá el ejercicio, las repeticiones y la carga.');
+
+    const now = new Date().toISOString();
+    const workout = this.activeWorkout() ?? {
+      id: this.id('workout'), routineId: 'chat-workout', routineName: 'Entrenamiento por chat', startedAt: now, finishedAt: null, sets: [],
+    };
+    const forExercise = workout.sets.filter(set => set.exerciseId === exerciseId);
+    if (forExercise.some(set => set.durationSeconds !== undefined)) return this.fail('Este ejercicio se registra por tiempo en la sesión.');
+    const pending = forExercise.filter(set => !set.completed).length;
+    const additional = Math.max(reps.length - pending, 0);
+    let number = Math.max(0, ...forExercise.map(set => set.setNumber));
+    if (number + additional > 30 || workout.sets.length + additional > 500) {
+      return this.fail('La sesión admite hasta 30 series por ejercicio y 500 en total.');
+    }
+
+    let index = 0;
+    let last = -1;
+    const sets = workout.sets.map((set, position) => {
+      if (set.exerciseId !== exerciseId) return set;
+      last = position;
+      if (set.completed || index >= reps.length) return set;
+      return orderedSet({ ...set, reps: reps[index++], weight: weight ?? set.weight }, true, now, set.note);
+    });
+    const extra = reps.slice(index).map(value => orderedSet({
+      exerciseId, exerciseName: exercise.name, setNumber: ++number, reps: value, weight: weight ?? 0, completed: true,
+    }, true, now, undefined));
+    sets.splice(last < 0 ? sets.length : last + 1, 0, ...extra);
+    this.activeWorkout.set({ ...workout, sets });
+    this.persist();
+    return true;
+  }
+
   exportJson(): string {
     return serializeState(this.state());
   }
 
   importJson(json: string): boolean {
+    if (this.frozen) return this.fail(NEWER_VERSION);
     const validated = deserializeState(json);
     if (!validated) return this.fail('La copia de seguridad no tiene un formato FitApp válido. Tus datos actuales siguen intactos.');
     this.applyState(validated);
@@ -476,9 +664,10 @@ export class WorkoutStore {
 
   private state(): FitAppState {
     return {
-      version: 7, profile: this.profile(), routines: this.routines(), history: this.history(),
+      version: STATE_VERSION, profile: this.profile(), routines: this.routines(), history: this.history(),
       schedule: this.schedule(), weeklyPlan: this.weeklyPlan(), weights: this.weights(), activeWorkout: this.activeWorkout(),
       favoriteExerciseIds: this.favoriteExerciseIds(), program: this.program(),
+      ...(this.previousWeeks().length ? {previousWeeks:this.previousWeeks()} : {}),
     };
   }
 
@@ -488,6 +677,7 @@ export class WorkoutStore {
     this.history.set(state.history);
     this.schedule.set(state.schedule);
     this.weeklyPlan.set(state.weeklyPlan);
+    this.previousWeeks.set(state.previousWeeks ?? []);
     this.weights.set(state.weights);
     this.activeWorkout.set(state.activeWorkout);
     this.favoriteExerciseIds.set(state.favoriteExerciseIds);
@@ -495,7 +685,7 @@ export class WorkoutStore {
   }
 
   /** notify = a user change: it is marked pending for sync in the same write. */
-  private persist(notify = true): void {
+  private persist(notify = true, requireStorage = false): void {
     this.actionError.set(null);
     // Nada se escribe ni se envía a la cuenta: lo guardado es de una versión que esta app no sabe leer.
     if (this.frozen) { this.storageError.set(NEWER_VERSION); return; }
@@ -507,13 +697,15 @@ export class WorkoutStore {
     } catch {
       this.storageError.set('No se pudieron guardar los cambios en este navegador. Exportá una copia antes de cerrar la página.');
     }
-    if (notify) this.onChange?.();
+    if (notify && (!requireStorage || !this.storageError())) this.onChange?.();
   }
 
   private fail(message: string): false {
     this.actionError.set(message);
     return false;
   }
+
+  newRoutineId(): string { return this.id('custom'); }
 
   private id(prefix: string): string {
     const unique = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'

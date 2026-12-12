@@ -1,6 +1,6 @@
 import type {
   FitnessLevel, Profile, Routine, RoutineCategory, ScheduledWorkout, TrainingFocus, TrainingPlace, WeeklyPlan,
-  WeightRecord, Workout, WorkoutSet, TrainingProgram,
+  WeightRecord, Workout, WorkoutSet, TrainingProgram, PreviousWeek,
 } from './models';
 import { validateProgram } from './training-program';
 import { defaultProfile, seedExercises, seedRoutines } from './seed';
@@ -8,7 +8,10 @@ import { defaultProfile, seedExercises, seedRoutines } from './seed';
 export const STORAGE_KEY = 'fitapp-state-v1';
 
 /** Versión actual de FitAppState. La API rechaza guardar una anterior y la app no pisa datos de una posterior. */
-export const STATE_VERSION = 7;
+export const STATE_VERSION = 10;
+export const FREE_WORKOUT_ROUTINE_ID = '@fitapp/free';
+export const PROFILE_HEIGHT = { min: 50, max: 275 } as const;
+export const BODY_WEIGHT = { min: 1, max: 500 } as const;
 
 /** Largo máximo del comentario de una serie; es también el de la columna `workout_sets.note` de la API. */
 export const SET_NOTE_MAX = 200;
@@ -31,7 +34,7 @@ export function isNewerVersion(value: unknown): boolean {
  * validateState upgrades all of them without reinterpreting historical repetition counts as seconds.
  */
 export interface FitAppState {
-  version: 7;
+  version: typeof STATE_VERSION;
   profile: Profile;
   routines: Routine[];
   history: Workout[];
@@ -39,6 +42,8 @@ export interface FitAppState {
   schedule: ScheduledWorkout[];
   /** Repeating plan: index 0 = lunes … 6 = domingo; null = descanso. */
   weeklyPlan: WeeklyPlan;
+  /** Previous weekly templates, each with an exclusive end date. */
+  previousWeeks?: PreviousWeek[];
   weights: WeightRecord[];
   activeWorkout: Workout | null;
   /** Identificadores del catálogo, únicos y ordenados para comparar copias durante la sincronización. */
@@ -129,14 +134,15 @@ export function weekdayIndex(date: string): number {
 }
 
 /** What is planned for a date: a one-off plan wins over the weekly plan. */
-export function plannedRoutineId(state: Pick<FitAppState, 'schedule' | 'weeklyPlan'>, date: string): string | null {
+export function plannedRoutineId(state: Pick<FitAppState, 'schedule' | 'weeklyPlan' | 'previousWeeks'>, date: string): string | null {
   const oneOff = state.schedule.find((entry) => entry.date === date);
-  return oneOff ? oneOff.routineId : state.weeklyPlan[weekdayIndex(date)] ?? null;
+  const plan = state.previousWeeks?.find(entry => date < entry.until)?.plan ?? state.weeklyPlan;
+  return oneOff ? oneOff.routineId : plan[weekdayIndex(date)] ?? null;
 }
 
 export function createInitialState(): FitAppState {
   return {
-    version: 7,
+    version: STATE_VERSION,
     profile: { ...defaultProfile },
     routines: seedRoutines.map((routine) => ({ ...routine, exercises: routine.exercises.map((exercise) => ({ ...exercise })) })),
     history: [],
@@ -160,9 +166,9 @@ export function createInitialState(): FitAppState {
  */
 export function isFactoryState(state: FitAppState): boolean {
   const templates = new Set(seedRoutines.map((routine) => routine.id));
-  return state.history.length === 0 && state.schedule.length === 0 && state.weights.length === 0
+  return !state.previousWeeks?.length && state.history.length === 0 && state.schedule.length === 0 && state.weights.length === 0
     && state.activeWorkout === null && state.program === null && state.favoriteExerciseIds.length === 0 && state.weeklyPlan.every((slot) => slot === null)
-    && (Object.keys(defaultProfile) as (keyof Profile)[]).every((key) => state.profile[key] === defaultProfile[key])
+    && (Object.keys(defaultProfile) as (keyof Profile)[]).every((key) => key === 'setupStage' || state.profile[key] === defaultProfile[key])
     && state.routines.every((routine) => !routine.custom && templates.has(routine.id));
 }
 
@@ -206,12 +212,16 @@ export const places: TrainingPlace[] = ['gimnasio', 'casa-pesas', 'casa-sin-equi
 export function validateProfile(value: unknown): Profile | null {
   if (!record(value) || !text(value['name'], 80) || !text(value['goal'], 200)
     || !levels.includes(value['level'] as FitnessLevel) || !number(value['weeklyGoal'], 1, 7, true)
-    || !(value['weight'] === null || number(value['weight'], 1, 500))
+    || !(value['weight'] === null || number(value['weight'], BODY_WEIGHT.min, BODY_WEIGHT.max))
+    || (value['heightCm'] != null && !number(value['heightCm'], PROFILE_HEIGHT.min, PROFILE_HEIGHT.max))
+    || (value['setupStage'] != null && value['setupStage'] !== 'week' && value['setupStage'] !== 'done')
     || (value['focus'] !== undefined && !focuses.includes(value['focus'] as TrainingFocus))
     || (value['place'] !== undefined && !places.includes(value['place'] as TrainingPlace))) return null;
   return {
     name: value['name'].trim(), goal: value['goal'].trim(), level: value['level'] as FitnessLevel,
     weeklyGoal: value['weeklyGoal'], weight: value['weight'] as number | null,
+    heightCm: (value['heightCm'] as number | undefined) ?? null,
+    setupStage: (value['setupStage'] as Profile['setupStage'] | undefined) ?? null,
     focus: (value['focus'] as TrainingFocus | undefined) ?? defaultProfile.focus,
     place: (value['place'] as TrainingPlace | undefined) ?? defaultProfile.place,
   };
@@ -248,10 +258,12 @@ export function validateWorkout(value: unknown, active: boolean): Workout | null
   if (!record(value) || !text(value['id'], 100) || !text(value['routineId'], 100)
     || !text(value['routineName'], 100) || !timestamp(value['startedAt'])
     || (active ? value['finishedAt'] !== null : !timestamp(value['finishedAt']))
-    || !Array.isArray(value['sets']) || value['sets'].length < 1 || value['sets'].length > 500
+    || (value['partial'] !== undefined && (active || value['partial'] !== true))
+    || !Array.isArray(value['sets']) || value['sets'].length > 500
     || (value['notes'] !== undefined && !text(value['notes'], 4000, true))) return null;
   if (!active && Date.parse(value['finishedAt'] as string) < Date.parse(value['startedAt'])) return null;
   const step = value['programStep'];
+  if (!value['sets'].length && (!active || value['routineId'] !== FREE_WORKOUT_ROUTINE_ID || step !== undefined)) return null;
   if (step !== undefined && (!record(step) || !text(step['programId'],100) || !number(step['position'],0,99,true))) return null;
   const sets: WorkoutSet[] = [];
   for (const candidate of value['sets']) {
@@ -278,6 +290,7 @@ export function validateWorkout(value: unknown, active: boolean): Workout | null
     // Canonical ISO form (UTC, milliseconds): the same value the API returns, so copies compare equal.
     startedAt: new Date(value['startedAt']).toISOString(),
     finishedAt: value['finishedAt'] === null ? null : new Date(value['finishedAt'] as string).toISOString(), sets,
+    ...(value['partial'] === true ? {partial:true as const} : {}),
     ...(value['notes'] === undefined ? {} : { notes: value['notes'] as string }),
     ...(step === undefined ? {} : {programStep:{programId:(step as Record<string,unknown>)['programId'] as string,position:(step as Record<string,unknown>)['position'] as number}}),
   };
@@ -285,7 +298,7 @@ export function validateWorkout(value: unknown, active: boolean): Workout | null
 
 /** Strictly reconstruct known fields: imported objects are never assigned to app state. */
 export function validateState(value: unknown): FitAppState | null {
-  if (!record(value) || ![1, 2, 3, 4, 5, 6, 7].includes(value['version'] as number) || !Array.isArray(value['routines'])
+  if (!record(value) || !number(value['version'], 1, STATE_VERSION, true) || !Array.isArray(value['routines'])
     || !Array.isArray(value['history']) || !Array.isArray(value['schedule']) || !Array.isArray(value['weights'])
     || value['routines'].length < 1 || value['routines'].length > 200 || value['history'].length > 10_000
     || value['schedule'].length > 5000 || value['weights'].length > 10_000) return null;
@@ -312,7 +325,7 @@ export function validateState(value: unknown): FitAppState | null {
   const weights: WeightRecord[] = [];
   for (const candidate of value['weights']) {
     if (!record(candidate) || !text(candidate['id'], 100) || !text(candidate['date'], 10)
-      || !parseLocalDate(candidate['date']) || !number(candidate['weight'], 1, 500)) return null;
+      || !parseLocalDate(candidate['date']) || !number(candidate['weight'], BODY_WEIGHT.min, BODY_WEIGHT.max)) return null;
     weights.push({ id: candidate['id'], date: candidate['date'], weight: candidate['weight'] });
   }
   // v1 had no weekly plan; from v2 on it has exactly seven slots.
@@ -338,7 +351,17 @@ export function validateState(value: unknown): FitAppState | null {
   if (Number(value['version']) >= 7 && value['program'] !== null && !program) return null;
   if (activeWorkout?.programStep && (!program || activeWorkout.programStep.programId !== program.id
     || activeWorkout.programStep.position !== program.position || activeWorkout.routineId !== program.routineIds[program.position])) return null;
-  return { version: 7, profile, routines, history, schedule, weeklyPlan, weights, activeWorkout, favoriteExerciseIds: [...favorites].sort(), program };
+  const previousWeeks: PreviousWeek[] = [];
+  if (value['previousWeeks'] !== undefined) {
+    if (!Array.isArray(value['previousWeeks']) || value['previousWeeks'].length > 10000) return null;
+    for (const entry of value['previousWeeks']) {
+      if (!record(entry) || !text(entry['until'], 10) || !parseLocalDate(entry['until']) || entry['until'] <= (previousWeeks.at(-1)?.until ?? '')
+        || !Array.isArray(entry['plan']) || entry['plan'].length !== 7 || !entry['plan'].every(slot => slot === null || text(slot,100))) return null;
+      previousWeeks.push({until:entry['until'],plan:[...entry['plan']]});
+    }
+  }
+  return { version: STATE_VERSION, profile, routines, history, schedule, weeklyPlan, weights, activeWorkout, favoriteExerciseIds: [...favorites].sort(), program,
+    ...(previousWeeks.length ? { previousWeeks } : {}) };
 }
 
 export function serializeState(value: FitAppState): string {
@@ -372,12 +395,12 @@ export function lastSetsFor(history: Workout[], exerciseId: string): WorkoutSet[
   return [];
 }
 
-/** A new session copies the routine, prefilled with what was actually lifted last time. */
+/** Trainer prescriptions take precedence. Personal routines reuse the previous actual loads. */
 export function buildWorkout(routine: Routine, id: string, startedAt = new Date().toISOString(), history: Workout[] = []): Workout {
   return {
     id, routineId: routine.id, routineName: routine.name, startedAt, finishedAt: null,
     sets: routine.exercises.flatMap((entry) => {
-      const previous = lastSetsFor(history, entry.exerciseId).filter(set => (set.durationSeconds === undefined) === (entry.durationSeconds === undefined));
+      const previous = routine.id.startsWith('asignada-') ? [] : lastSetsFor(history, entry.exerciseId).filter(set => (set.durationSeconds === undefined) === (entry.durationSeconds === undefined));
       return Array.from({ length: entry.sets }, (_, index) => {
         const last = previous[index] ?? previous.at(-1);
         return {
@@ -516,7 +539,7 @@ export function completeWorkout(workout: Workout, finishedAt = new Date().toISOS
   const sets = workout.sets.filter((set) => set.completed).map((set) => ({ ...set }));
   // A system clock adjustment must not create a session that cannot be restored.
   const safeEnd = Date.parse(finishedAt) < Date.parse(workout.startedAt) ? workout.startedAt : finishedAt;
-  return sets.length ? { ...workout, finishedAt: safeEnd, sets } : null;
+  return sets.length ? { ...workout, finishedAt: safeEnd, sets, ...(sets.length < workout.sets.length ? {partial:true as const} : {}) } : null;
 }
 
 /** Weekdays (0 = lunes) to train for a number of days, spread so rest days fall in between. */
@@ -524,13 +547,17 @@ const trainingDays: Record<number, number[]> = {
   1: [0], 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 4], 5: [0, 1, 2, 3, 4], 6: [0, 1, 2, 3, 4, 5], 7: [0, 1, 2, 3, 4, 5, 6],
 };
 
+export function weeklyTrainingDays(days: number): readonly number[] {
+  return trainingDays[Math.min(7, Math.max(1, days))];
+}
+
 /**
  * A starting weekly plan from the profile's days and place, using the starter templates. It is a
  * suggestion the user can edit; it never claims to be a personalised prescription.
  */
 export function suggestWeeklyPlan(profile: Pick<Profile, 'weeklyGoal' | 'place'>, routines: Pick<Routine, 'id'>[]): WeeklyPlan {
   const has = (id: string) => routines.some((routine) => routine.id === id);
-  const days = trainingDays[Math.min(7, Math.max(1, profile.weeklyGoal))];
+  const days = weeklyTrainingDays(profile.weeklyGoal);
   let rotation: string[];
   if (profile.place === 'casa-sin-equipo') rotation = ['at-home'];
   else if (profile.place === 'casa-pesas') rotation = ['full-body', 'at-home'];

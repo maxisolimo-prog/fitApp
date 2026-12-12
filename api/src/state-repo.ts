@@ -1,5 +1,5 @@
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
-import type { FitnessLevel, Routine, RoutineCategory, ScheduledWorkout, TrainingFocus, TrainingPlace, WeightRecord, Workout, WorkoutSet } from '../../src/app/core/models.ts';
+import type { FitnessLevel, Profile, Routine, RoutineCategory, ScheduledWorkout, TrainingFocus, TrainingPlace, WeightRecord, Workout, WorkoutSet } from '../../src/app/core/models.ts';
 import { STATE_VERSION, validateState, type FitAppState } from '../../src/app/core/workout-utils.ts';
 import { fromSqlDateTime, toSqlDateTime, transaction } from './db.ts';
 
@@ -23,23 +23,13 @@ async function insertMany(db: PoolConnection, table: string, columns: string[], 
 
 export interface StoredState { revision: number; state: FitAppState | null }
 
-/** Rebuilds FitAppState (current version) from the relational rows. revision 0 means the account has no data yet. */
-export async function loadState(db: Executor, userId: number): Promise<StoredState> {
-  const [user] = await rows(db, 'SELECT name, goal, level, weekly_goal, weight, focus, place, revision FROM users WHERE id = ?', [userId]);
-  if (!user) throw new Error('Usuario inexistente');
-  const revision = Number(user['revision']);
-  if (revision === 0) return { revision, state: null };
-
-  const routineRows = await rows(db, 'SELECT id, name, description, category, duration, level, custom FROM routines WHERE user_id = ? ORDER BY position', [userId]);
-  const exerciseRows = await rows(db, 'SELECT routine_id, exercise_id, sets, reps, weight, rest_seconds, duration_seconds FROM routine_exercises WHERE user_id = ? ORDER BY routine_id, position', [userId]);
-  const workoutRows = await rows(db, 'SELECT id, is_active, routine_id, routine_name, started_at, finished_at, notes, program_id, program_position FROM workouts WHERE user_id = ? ORDER BY position', [userId]);
-  const setRows = await rows(db, 'SELECT workout_id, exercise_id, exercise_name, set_number, reps, weight, completed, duration_seconds, completed_at, note FROM workout_sets WHERE user_id = ? ORDER BY workout_id, position', [userId]);
-  const scheduleRows = await rows(db, 'SELECT id, date, routine_id FROM scheduled_workouts WHERE user_id = ? ORDER BY date', [userId]);
-  const weightRows = await rows(db, 'SELECT id, date, weight FROM weight_records WHERE user_id = ? ORDER BY date', [userId]);
-  const planRows = await rows(db, 'SELECT weekday, routine_id FROM weekly_plan WHERE user_id = ?', [userId]);
-  const favoriteRows = await rows(db, 'SELECT exercise_id FROM favorite_exercises WHERE user_id = ? ORDER BY exercise_id', [userId]);
-  const programRows = await rows(db, 'SELECT definition FROM training_programs WHERE user_id = ?', [userId]);
-
+export async function loadRoutines(db: Executor, userId: number, ids?: string[]): Promise<Routine[]> {
+  if (ids?.length === 0) return [];
+  const params = ids ? [userId, ids] : [userId];
+  const routineRows = await rows(db, `SELECT id, name, description, category, duration, level, custom FROM routines
+    WHERE user_id = ?${ids ? ' AND id IN (?)' : ''} ORDER BY position`, params);
+  const exerciseRows = await rows(db, `SELECT routine_id, exercise_id, sets, reps, weight, rest_seconds, duration_seconds
+    FROM routine_exercises WHERE user_id = ?${ids ? ' AND routine_id IN (?)' : ''} ORDER BY routine_id, position`, params);
   const exercisesByRoutine = new Map<string, Routine['exercises']>();
   for (const row of exerciseRows) {
     const list = exercisesByRoutine.get(String(row['routine_id'])) ?? [];
@@ -47,12 +37,36 @@ export async function loadState(db: Executor, userId: number): Promise<StoredSta
       ...(row['duration_seconds'] === null ? {} : { durationSeconds: Number(row['duration_seconds']) }) });
     exercisesByRoutine.set(String(row['routine_id']), list);
   }
-  const routines: Routine[] = routineRows.map((row) => ({
+  return routineRows.map(row => ({
     id: String(row['id']), name: String(row['name']), description: String(row['description']),
     category: row['category'] as RoutineCategory, duration: Number(row['duration']), level: row['level'] as FitnessLevel,
     exercises: exercisesByRoutine.get(String(row['id'])) ?? [],
     ...(row['custom'] === null ? {} : { custom: Number(row['custom']) === 1 }),
   }));
+}
+
+export async function loadWeeklyPlan(db: Executor, userId: number): Promise<FitAppState['weeklyPlan']> {
+  const planRows = await rows(db, 'SELECT weekday, routine_id FROM weekly_plan WHERE user_id = ?', [userId]);
+  const weeklyPlan: FitAppState['weeklyPlan'] = [null, null, null, null, null, null, null];
+  for (const row of planRows) weeklyPlan[Number(row['weekday'])] = String(row['routine_id']);
+  return weeklyPlan;
+}
+
+/** Rebuilds FitAppState (current version) from the relational rows. revision 0 means the account has no data yet. */
+export async function loadState(db: Executor, userId: number): Promise<StoredState> {
+  const [user] = await rows(db, 'SELECT name, goal, level, weekly_goal, weight, height_cm, setup_stage, focus, place, revision, previous_weeks FROM users WHERE id = ?', [userId]);
+  if (!user) throw new Error('Usuario inexistente');
+  const revision = Number(user['revision']);
+  if (revision === 0) return { revision, state: null };
+
+  const routines = await loadRoutines(db, userId);
+  const workoutRows = await rows(db, 'SELECT id, is_active, is_partial, routine_id, routine_name, started_at, finished_at, notes, program_id, program_position FROM workouts WHERE user_id = ? ORDER BY position', [userId]);
+  const setRows = await rows(db, 'SELECT workout_id, exercise_id, exercise_name, set_number, reps, weight, completed, duration_seconds, completed_at, note FROM workout_sets WHERE user_id = ? ORDER BY workout_id, position', [userId]);
+  const scheduleRows = await rows(db, 'SELECT id, date, routine_id FROM scheduled_workouts WHERE user_id = ? ORDER BY date', [userId]);
+  const weightRows = await rows(db, 'SELECT id, date, weight FROM weight_records WHERE user_id = ? ORDER BY date', [userId]);
+  const weeklyPlan = await loadWeeklyPlan(db, userId);
+  const favoriteRows = await rows(db, 'SELECT exercise_id FROM favorite_exercises WHERE user_id = ? ORDER BY exercise_id', [userId]);
+  const programRows = await rows(db, 'SELECT definition FROM training_programs WHERE user_id = ?', [userId]);
 
   const setsByWorkout = new Map<string, WorkoutSet[]>();
   for (const row of setRows) {
@@ -73,22 +87,27 @@ export async function loadState(db: Executor, userId: number): Promise<StoredSta
       startedAt: fromSqlDateTime(String(row['started_at'])),
       finishedAt: row['finished_at'] === null ? null : fromSqlDateTime(String(row['finished_at'])),
       sets: setsByWorkout.get(String(row['id'])) ?? [],
+      ...(row['is_partial'] ? { partial: true as const } : {}),
       ...(row['notes'] === null ? {} : { notes: String(row['notes']) }),
       ...(row['program_id'] === null ? {} : {programStep:{programId:String(row['program_id']),position:Number(row['program_position'])}}),
     };
     if (Number(row['is_active']) === 1) activeWorkout = workout; else history.push(workout);
   }
   const schedule: ScheduledWorkout[] = scheduleRows.map((row) => ({ id: String(row['id']), date: String(row['date']), routineId: row['routine_id'] === null ? null : String(row['routine_id']) }));
-  const weeklyPlan: (string | null)[] = [null, null, null, null, null, null, null];
-  for (const row of planRows) weeklyPlan[Number(row['weekday'])] = String(row['routine_id']);
   const weights: WeightRecord[] = weightRows.map((row) => ({ id: String(row['id']), date: String(row['date']), weight: Number(row['weight']) }));
 
   const state: FitAppState = {
-    version: 7,
-    profile: { name: String(user['name']), goal: String(user['goal']), level: user['level'] as FitnessLevel, weeklyGoal: Number(user['weekly_goal']), weight: user['weight'] === null ? null : Number(user['weight']), focus: user['focus'] as TrainingFocus, place: user['place'] as TrainingPlace },
+    version: STATE_VERSION,
+    profile: {
+      name: String(user['name']), goal: String(user['goal']), level: user['level'] as FitnessLevel,
+      weeklyGoal: Number(user['weekly_goal']), weight: user['weight'] === null ? null : Number(user['weight']),
+      heightCm: user['height_cm'] === null ? null : Number(user['height_cm']), setupStage: user['setup_stage'] as Profile['setupStage'],
+      focus: user['focus'] as TrainingFocus, place: user['place'] as TrainingPlace,
+    },
     routines, history, schedule, weeklyPlan, weights, activeWorkout,
     favoriteExerciseIds: favoriteRows.map(row => String(row['exercise_id'])),
     program: programRows.length ? JSON.parse(String(programRows[0]['definition'])) : null,
+    ...(user['previous_weeks'] ? {previousWeeks: typeof user['previous_weeks'] === 'string' ? JSON.parse(user['previous_weeks']) : user['previous_weeks']} : {}),
   };
   return { revision, state };
 }
@@ -128,8 +147,8 @@ export async function saveState(pool: Pool, userId: number, baseRevision: number
       await db.query(`DELETE FROM ${table} WHERE user_id = ?`, [userId]);
     }
     const { profile } = state;
-    await db.query('UPDATE users SET name = ?, goal = ?, level = ?, weekly_goal = ?, weight = ?, focus = ?, place = ?, revision = ? WHERE id = ?',
-      [profile.name, profile.goal, profile.level, profile.weeklyGoal, profile.weight, profile.focus, profile.place, current + 1, userId]);
+    await db.query('UPDATE users SET name = ?, goal = ?, level = ?, weekly_goal = ?, weight = ?, height_cm = ?, setup_stage = ?, focus = ?, place = ?, previous_weeks = ?, revision = ? WHERE id = ?',
+      [profile.name, profile.goal, profile.level, profile.weeklyGoal, profile.weight, profile.heightCm, profile.setupStage, profile.focus, profile.place, state.previousWeeks ? JSON.stringify(state.previousWeeks) : null, current + 1, userId]);
 
     await insertMany(db, 'routines', ['user_id', 'id', 'position', 'name', 'description', 'category', 'duration', 'level', 'custom'],
       state.routines.map((r, i) => [userId, r.id, i, r.name, r.description, r.category, r.duration, r.level, r.custom === undefined ? null : r.custom ? 1 : 0]));
@@ -137,8 +156,8 @@ export async function saveState(pool: Pool, userId: number, baseRevision: number
       state.routines.flatMap((r) => r.exercises.map((e, i) => [userId, r.id, i, e.exerciseId, e.sets, e.reps, e.weight, e.restSeconds, e.durationSeconds ?? null])));
 
     const workouts = [...state.history.map((w) => ({ w, active: 0 })), ...(state.activeWorkout ? [{ w: state.activeWorkout, active: 1 }] : [])];
-    await insertMany(db, 'workouts', ['user_id', 'id', 'position', 'is_active', 'routine_id', 'routine_name', 'started_at', 'finished_at', 'notes', 'program_id', 'program_position'],
-      workouts.map(({ w, active }, i) => [userId, w.id, i, active, w.routineId, w.routineName, toSqlDateTime(w.startedAt), w.finishedAt === null ? null : toSqlDateTime(w.finishedAt), w.notes ?? null, w.programStep?.programId ?? null, w.programStep?.position ?? null]));
+    await insertMany(db, 'workouts', ['user_id', 'id', 'position', 'is_active', 'routine_id', 'routine_name', 'started_at', 'finished_at', 'notes', 'program_id', 'program_position','is_partial'],
+      workouts.map(({ w, active }, i) => [userId, w.id, i, active, w.routineId, w.routineName, toSqlDateTime(w.startedAt), w.finishedAt === null ? null : toSqlDateTime(w.finishedAt), w.notes ?? null, w.programStep?.programId ?? null, w.programStep?.position ?? null, !!w.partial]));
     await insertMany(db, 'workout_sets', ['user_id', 'workout_id', 'position', 'exercise_id', 'exercise_name', 'set_number', 'reps', 'weight', 'completed', 'duration_seconds', 'completed_at', 'note'],
       workouts.flatMap(({ w }) => w.sets.map((s, i) => [userId, w.id, i, s.exerciseId, s.exerciseName, s.setNumber, s.reps, s.weight, s.completed ? 1 : 0,
         s.durationSeconds ?? null, s.completedAt === undefined ? null : toSqlDateTime(s.completedAt), s.note ?? null])));
@@ -149,6 +168,12 @@ export async function saveState(pool: Pool, userId: number, baseRevision: number
       state.weeklyPlan.flatMap((routineId, weekday) => routineId === null ? [] : [[userId, weekday, routineId]]));
     await insertMany(db, 'favorite_exercises', ['user_id', 'exercise_id'], state.favoriteExerciseIds.map(id => [userId, id]));
     if (state.program) await insertMany(db,'training_programs',['user_id','definition'],[[userId,JSON.stringify(state.program)]]);
+    // The assigned copy and its acceptance are committed together, including offline retries.
+    if (state.routines.some(r => r.id.startsWith('asignada-'))) {
+      await db.execute(`UPDATE training_assignments a JOIN routines r
+        ON r.user_id = a.student_id AND r.id = CONCAT('asignada-', a.id, '-1')
+        SET a.accepted_at = UTC_TIMESTAMP(3) WHERE a.student_id = ? AND a.accepted_at IS NULL`, [userId]);
+    }
     return { ok: true, revision: current + 1 };
   });
 }

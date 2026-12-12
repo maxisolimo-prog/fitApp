@@ -1,10 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {coachPeriods} from '../src/coach-usage.ts';
-import {coachEnabled,parseCoachRequest,hasClinicalRequest,generateCoachRoutine,validateCoachRoutine,type CoachConfig,type CoachRequest} from '../src/ai-coach.ts';
+import {answerProgressQuestion,coachEnabled,parseCoachRequest,parseProgressQuestion,hasClinicalRequest,generateCoachRoutine,validateCoachRoutine,type CoachConfig,type CoachRequest} from '../src/ai-coach.ts';
 const input:CoachRequest={prompt:'Quiero trabajar todo el cuerpo',level:'Principiante',place:'gimnasio',minutes:30,brand:'fitapp'};
 const config:CoachConfig={apiKey:'fake-test-key',model:'test-model',endpoint:'https://example.invalid/chat/completions',monthlyLimit:2,brands:['fitapp']};
 const routine={name:'General',description:'Borrador',category:'Fuerza',exercises:[{exerciseId:'goblet-squat',sets:2,reps:10,weight:0,restSeconds:60,durationSeconds:null}]};
+
+test('las preguntas del chat envían únicamente el mensaje seleccionado y reciben texto', async () => {
+  const prompt = '¿Cómo leo las repeticiones por serie?';
+  const question = parseProgressQuestion({ brand: 'fitapp', prompt, history: 'datos ajenos' });
+  assert.deepEqual(question, { brand: 'fitapp', prompt });
+  assert.equal(parseProgressQuestion({ brand: 'fitapp', prompt: 'x'.repeat(1001) }), null);
+  assert.equal(parseProgressQuestion({ brand: 'otro', prompt }), null);
+  assert.ok(question);
+  assert.equal(await answerProgressQuestion(question, config, async (_url, options) => {
+    const sent = JSON.parse(String(options?.body));
+    assert.deepEqual(sent.messages[1], { role: 'user', content: prompt });
+    assert.equal(sent.response_format, undefined);
+    assert.ok(!JSON.stringify(sent).includes('datos ajenos'));
+    return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'Compará la misma serie.' } }] }));
+  }), 'Compará la misma serie.');
+});
 
 test('los cupos usan períodos UTC con renovación correcta al cambiar año o mes',()=>{
   assert.deepEqual(coachPeriods(new Date('2026-12-31T23:59:59.999Z')),{date:'2026-12-31',month:'2026-12',dailyReset:'2027-01-01T00:00:00.000Z',monthlyReset:'2027-01-01T00:00:00.000Z'});

@@ -3,6 +3,8 @@ import { WorkoutStore, type SyncMeta } from './workout-store';
 import { createInitialState, isFactoryState, isNewerVersion, serializeState, validateState, type FitAppState } from './workout-utils';
 
 export type SyncStatus = 'local' | 'checking' | 'syncing' | 'synced' | 'offline' | 'error' | 'conflict';
+export type GoogleIntent = 'login' | 'link' | 'delete';
+export interface GoogleStatus { enabled: boolean; linked: boolean; hasPassword: boolean }
 
 export interface SyncConflict {
   revision: number;
@@ -15,7 +17,7 @@ type Fetch = typeof fetch;
 interface ApiResult { status: number; data: Record<string, unknown> | null }
 
 const DEBOUNCE_MS = 1500;
-const EXPIRED = 'Tu sesión venció. Ingresá de nuevo para sincronizar.';
+const SIGN_IN_AGAIN = 'Ingresá de nuevo para sincronizar tus datos.';
 const NEWER_ACCOUNT = 'Tu cuenta tiene datos de una versión más nueva de la app. Actualizá la app para sincronizar; tus cambios quedan en este dispositivo.';
 
 /** Same data must give the same text whatever order its keys were written in: both copies go through the validator. */
@@ -65,12 +67,85 @@ export class SyncService {
       if (!me) return;
       if (me.status === 401) { this.expired(); return; }
       if (me.status !== 200) { this.fail(me); return; }
+      const email = me.data?.['email'];
+      if (typeof email !== 'string' || email !== this.meta.email) { this.expired(); return; }
       await this.pull();
     });
   }
 
   login(email: string, password: string): Promise<boolean> { return this.authenticate('/api/auth/login', email, password); }
   register(email: string, password: string): Promise<boolean> { return this.authenticate('/api/auth/register', email, password); }
+
+  async googleStatus(): Promise<GoogleStatus | null> {
+    try {
+      const response = await this.http('/api/auth/google/status', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      if (!response.ok) return null;
+      const data = await response.json();
+      return typeof data.enabled === 'boolean' && typeof data.linked === 'boolean' && typeof data.hasPassword === 'boolean' ? data : null;
+    } catch { return null; }
+  }
+
+  async beginGoogle(intent: GoogleIntent): Promise<string | null> {
+    const response = await this.request('POST', '/api/auth/google/start', { intent });
+    const url = response?.data?.['url'];
+    if (response?.status === 200 && typeof url === 'string' && url.startsWith('https://accounts.google.com/')) return url;
+    if (response) this.error.set(this.message(response, 'No pudimos conectar con Google. Probá de nuevo.'));
+    return null;
+  }
+
+  resumeGoogle(): Promise<boolean> {
+    return this.exclusive(async () => {
+      this.error.set(null);
+      this.status.set('checking');
+      const result = await this.request('GET', '/api/auth/me');
+      const email = result?.data?.['email'];
+      if (result?.status !== 200 || typeof email !== 'string') {
+        if (result) this.fail(result);
+        return false;
+      }
+      await this.attachAccount(email);
+      return true;
+    });
+  }
+
+  private accountDeleted(): void {
+    clearTimeout(this.timer);
+    this.meta = null;
+    this.reset(null);
+  }
+
+  async confirmGoogleDeletion(): Promise<boolean> {
+    const result = await this.request('GET', '/api/auth/me');
+    if (result?.status !== 401) return false;
+    this.accountDeleted();
+    return true;
+  }
+
+  async requestPasswordReset(email: string): Promise<string | null> {
+    return this.passwordRecovery('/api/auth/recovery', { email }, 202);
+  }
+
+  async resetPassword(token: string, password: string): Promise<string | null> {
+    const error = await this.passwordRecovery('/api/auth/reset', { token, password }, 204);
+    if (!error && this.account()) await this.init();
+    return error;
+  }
+
+  private async passwordRecovery(path: string, fields: Record<string, string>, success: number): Promise<string | null> {
+    try {
+      const response = await this.http(path, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields),
+      });
+      if (response.status === success) return null;
+      const data = await response.json().catch(() => null);
+      return this.message({ status: response.status, data }, 'No pudimos completar la solicitud. Probá de nuevo.');
+    } catch {
+      return 'No pudimos conectar con el servidor. Revisá tu conexión y probá de nuevo.';
+    }
+  }
 
   /**
    * Signing out sends pending changes first and then clears this device: the data stays in the
@@ -90,7 +165,12 @@ export class SyncService {
           return false;
         }
       }
-      await this.request('POST', '/api/auth/logout', {});
+      const result = await this.request('POST', '/api/auth/logout', {});
+      if (!result) return false;
+      if (result.status !== 204 && result.status !== 401) {
+        this.error.set(this.message(result, 'No pudimos cerrar la sesión. Probá de nuevo.'));
+        return false;
+      }
       this.store.replaceState(createInitialState(), null);
       this.reset(null);
       return true;
@@ -103,9 +183,7 @@ export class SyncService {
       const result = await this.request('DELETE', '/api/account', { password });
       if (!result) return false;
       if (result.status !== 204) { this.error.set(this.message(result, 'No pudimos eliminar la cuenta.')); return false; }
-      clearTimeout(this.timer);
-      this.meta = null;
-      this.reset(null);
+      this.accountDeleted();
       return true;
     });
   }
@@ -125,7 +203,7 @@ export class SyncService {
       this.conflict.set(null);
       this.status.set('checking');
       if (keep === 'server') {
-        if (this.store.replaceState(conflict.server, { ...meta, revision: conflict.revision, dirty: false })) this.status.set('synced');
+        if (this.store.replaceState(conflict.server, { ...meta, revision: conflict.revision, dirty: false, lastSyncedAt: new Date().toISOString() })) this.status.set('synced');
         else this.fail({ status: 0, data: { error: this.store.actionError() } });
         return;
       }
@@ -165,15 +243,17 @@ export class SyncService {
         return false;
       }
       const serverEmail = typeof result.data?.['email'] === 'string' ? result.data['email'] as string : email.trim().toLowerCase();
-      const previous = this.meta;
-      this.meta = previous && previous.email === serverEmail
-        // Same account again (e.g. after the session expired): keep where we were, no false conflict.
-        ? { ...previous, signedIn: true }
-        // Data on this device that is not from this account must not be silently merged or replaced.
-        : { email: serverEmail, revision: null, dirty: !this.isPristine(), signedIn: true };
-      await this.pull();
+      await this.attachAccount(serverEmail);
       return true;
     });
+  }
+
+  private async attachAccount(email: string): Promise<void> {
+    const previous = this.meta;
+    this.meta = previous && previous.email === email
+      ? { ...previous, signedIn: true }
+      : { email, revision: null, dirty: !this.isPristine(), signedIn: true };
+    await this.pull();
   }
 
   /** Must run inside exclusive(). */
@@ -194,7 +274,11 @@ export class SyncService {
       return;
     }
     if (revision === meta.revision) {
-      if (meta.dirty) await this.pushNow(); else this.status.set('synced');
+      if (meta.dirty) await this.pushNow();
+      else {
+        this.meta = { ...meta, lastSyncedAt: new Date().toISOString() };
+        this.status.set('synced');
+      }
       return;
     }
     this.serverIsNewer(revision, server);
@@ -211,7 +295,7 @@ export class SyncService {
       this.status.set('conflict');
       return;
     }
-    if (this.store.replaceState(server, { ...meta, revision, dirty: false })) this.status.set('synced');
+    if (this.store.replaceState(server, { ...meta, revision, dirty: false, lastSyncedAt: new Date().toISOString() })) this.status.set('synced');
     else this.fail({ status: 0, data: { error: this.store.actionError() } });
   }
 
@@ -227,7 +311,7 @@ export class SyncService {
     if (!current) return;
     if (result.status === 200 && result.data) {
       const changedMeanwhile = this.changeCounter !== sentAt;
-      this.meta = { ...current, revision: Number(result.data['revision']), dirty: changedMeanwhile };
+      this.meta = { ...current, revision: Number(result.data['revision']), dirty: changedMeanwhile, lastSyncedAt: new Date().toISOString() };
       this.status.set('synced');
       if (changedMeanwhile) this.schedulePush();
     } else if (result.status === 409 && result.data) {
@@ -279,7 +363,7 @@ export class SyncService {
     clearTimeout(this.timer);
     const meta = this.meta;
     if (meta) this.meta = { ...meta, signedIn: false };
-    this.reset(EXPIRED);
+    this.reset(SIGN_IN_AGAIN);
   }
 
   private reset(message: string | null): void {

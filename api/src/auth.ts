@@ -1,6 +1,6 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import type { Pool } from 'mysql2/promise';
+import type { Pool, ResultSetHeader } from 'mysql2/promise';
 import { config } from './config.ts';
 
 export const SESSION_COOKIE = 'fitapp_session';
@@ -32,19 +32,37 @@ function tokenHash(token: string): Buffer {
   return createHash('sha256').update(token).digest();
 }
 
-export async function createSession(pool: Pool, res: Response, userId: number): Promise<void> {
+const sessionCookie = { httpOnly: true, secure: config.cookieSecure, sameSite: 'lax', path: '/api' } as const;
+
+function writeSessionCookie(res: Response, token: string): void {
+  res.cookie(SESSION_COOKIE, token, { ...sessionCookie, maxAge: config.sessionDays * 86_400_000 });
+}
+
+export async function createSession(pool: Pool, res: Response, userId: number, passwordHash?: string): Promise<boolean> {
   const token = randomBytes(32).toString('base64url');
-  const expires = new Date(Date.now() + config.sessionDays * 86_400_000);
-  await pool.query('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', [tokenHash(token), userId, expires]);
-  res.cookie(SESSION_COOKIE, token, {
-    httpOnly: true, secure: config.cookieSecure, sameSite: 'lax', path: '/api', expires,
-  });
+  if (passwordHash) {
+    const [result] = await pool.execute<ResultSetHeader>(
+      `INSERT INTO sessions (token_hash, user_id, created_at, expires_at)
+       SELECT ?, id, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3) + INTERVAL ? DAY
+       FROM users WHERE id = ? AND BINARY password_hash = ?`,
+      [tokenHash(token), config.sessionDays, userId, passwordHash],
+    );
+    if (!result.affectedRows) return false;
+  } else {
+    await pool.execute(
+      `INSERT INTO sessions (token_hash, user_id, created_at, expires_at)
+       VALUES (?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3) + INTERVAL ? DAY)`,
+      [tokenHash(token), userId, config.sessionDays],
+    );
+  }
+  writeSessionCookie(res, token);
+  return true;
 }
 
 export async function destroySession(pool: Pool, req: Request, res: Response): Promise<void> {
   const token = readCookie(req, SESSION_COOKIE);
   if (token) await pool.query('DELETE FROM sessions WHERE token_hash = ?', [tokenHash(token)]);
-  res.clearCookie(SESSION_COOKIE, { httpOnly: true, secure: config.cookieSecure, sameSite: 'lax', path: '/api' });
+  res.clearCookie(SESSION_COOKIE, sessionCookie);
 }
 
 export function readCookie(req: Request, name: string): string | null {
@@ -61,14 +79,23 @@ export function readCookie(req: Request, name: string): string | null {
 
 export interface AuthedRequest extends Request { userId?: number }
 
+export async function sessionUser(pool: Pool, req: Request): Promise<number | null> {
+  const token = readCookie(req, SESSION_COOKIE);
+  if (!token || !/^[\w-]{43}$/.test(token)) return null;
+  const [rows] = await pool.query(
+    'SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > UTC_TIMESTAMP(3)',
+    [tokenHash(token)],
+  );
+  const row = (rows as { user_id: number }[])[0];
+  if (!row) return null;
+  return Number(row.user_id);
+}
+
 export function requireAuth(pool: Pool) {
   return async (req: AuthedRequest, res: Response, next: NextFunction): Promise<void> => {
-    const token = readCookie(req, SESSION_COOKIE);
-    if (!token || token.length > 100) { res.status(401).json({ error: 'Iniciá sesión para continuar.' }); return; }
-    const [rows] = await pool.query('SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > UTC_TIMESTAMP(3)', [tokenHash(token)]);
-    const row = (rows as { user_id: number }[])[0];
-    if (!row) { res.status(401).json({ error: 'Tu sesión venció. Volvé a ingresar.' }); return; }
-    req.userId = Number(row.user_id);
+    const userId = await sessionUser(pool, req);
+    if (!userId) { res.status(401).json({ error: 'Ingresá a tu cuenta para continuar.' }); return; }
+    req.userId = userId;
     next();
   };
 }

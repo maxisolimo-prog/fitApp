@@ -26,3 +26,9 @@ Para habilitar: elegir proveedor/modelo, configurar su límite de gasto, complet
 `GET /api/coach/usage?brand=fitapp` exige cuenta y devuelve saldo diario, saldo mensual compartido y fechas de renovación. Los períodos son UTC; la interfaz muestra la hora del dispositivo. Ambos contadores se reservan en una sola transacción con orden de bloqueo fijo; reiniciar la API no los reinicia. Pedidos rechazados antes de llamar al proveedor no consumen reserva. Fallas o cancelaciones después de enviarlo conservan el consumo.
 
 El editor ofrece ingresar desde Perfil, informa saldos y desactiva nuevas solicitudes al agotarse. El servidor siempre vuelve a comprobarlos. Borrar la cuenta elimina contadores diarios y conserva el consumo global del mes. Hay un límite adicional en memoria para ráfagas de solicitudes inválidas.
+
+## Chat de progreso
+
+Desde **Mi progreso → Coach IA** se pueden registrar mediciones y series. El registro se interpreta en el dispositivo y usa la misma sincronización que el resto del progreso. Las series se guardan en la sesión en curso y pasan al historial al tocar **Guardar sesión** o escribir «Guardá mi sesión». «¿Cómo voy?» consulta los datos disponibles en el dispositivo.
+
+`GET /api/coach/progress?brand=fitapp` informa si están habilitadas las consultas abiertas. `POST /api/coach/progress` exige cuenta, recibe `prompt` (3–1.000 caracteres) y `brand` y devuelve `answer` como texto. El mensaje elegido se envía al proveedor al tocar **Consultar con IA**. Las consultas comparten los cupos del editor de rutinas. La demo pública de QA ofrece registro y resumen con las consultas abiertas desactivadas.

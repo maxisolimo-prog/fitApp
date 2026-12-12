@@ -480,6 +480,8 @@ export const defaultProfile: Profile = {
   level: 'Principiante',
   weeklyGoal: 3,
   weight: null,
+  heightCm: null,
+  setupStage: null,
   focus: 'fuerza',
   place: 'gimnasio',
 };

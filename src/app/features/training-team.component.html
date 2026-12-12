@@ -1,0 +1,357 @@
+<section class="page team-page" aria-labelledby="training-team-title">
+  <header class="page-head page-head-row">
+    <div>
+      <h1 id="training-team-title">Entrenamiento compartido</h1>
+      @if (!invitation() && sync.account()) {
+        <p class="lead">{{ tab() === 'students' ? 'Asigná rutinas y seguí el progreso de tus alumnos.' : 'Recibí rutinas y elegí qué datos compartís con tu entrenador.' }}</p>
+      }
+    </div>
+    @if (sync.account() && team() && !invitation() && !student()) {
+      <button type="button" class="btn btn-secondary btn-small" [disabled]="busy()" (click)="reload()">Actualizar</button>
+    }
+  </header>
+
+  @if (error(); as message) { <p class="form-error" role="alert">{{ message }}</p> }
+  @if (notice(); as message) { <p class="status team-notice" role="status"><app-icon name="check" />{{ message }}</p> }
+
+  @if (invitation()) {
+    <article class="card invite-card">
+      <div class="team-avatar"><app-icon name="user" /></div>
+      <h2>Invitación para entrenar</h2>
+      @if (!sync.account()) {
+        <p>Ingresá con el email al que va dirigida la invitación.</p>
+        <div class="actions">
+          <button class="btn btn-primary" type="button" (click)="accountRequested.emit('login')">Ingresar</button>
+          <button class="btn btn-secondary" type="button" (click)="accountRequested.emit('register')">Crear cuenta</button>
+        </div>
+      } @else if (inviteDetails(); as details) {
+        <p><strong>{{ details.name }}</strong> ({{ details.email }}) quiere vincularse como tu entrenador.</p>
+        <p class="muted">Al aceptar podrá asignarte rutinas y ver tus sesiones completadas. Vos elegís si compartís tu peso.</p>
+        <button type="button" class="btn btn-primary invite-action" [disabled]="busy()" (click)="acceptInvite()">Aceptar invitación</button>
+      } @else if (inviteError(); as message) {
+        <p class="form-error" role="alert">{{ message }}</p>
+        <p class="muted">Cuenta actual: {{ sync.account() }}</p>
+        <button type="button" class="btn btn-secondary invite-action" (click)="accountRequested.emit('login')">Ver opciones de cuenta</button>
+      } @else {
+        <p role="status">Comprobando la invitación…</p>
+      }
+      <button type="button" class="link invite-action" [disabled]="busy()" (click)="invitationClosed.emit(false)">Cerrar invitación</button>
+    </article>
+  } @else if (!sync.account()) {
+    <article class="card invite-card">
+      <div class="team-avatar"><app-icon name="user" /></div>
+      <h2>Vinculá tu cuenta</h2>
+      <p>Ingresá para invitar alumnos o recibir planes de tu entrenador.</p>
+      <div class="actions">
+        <button class="btn btn-primary" type="button" (click)="accountRequested.emit('login')">Ingresar</button>
+        <button class="btn btn-secondary" type="button" (click)="accountRequested.emit('register')">Crear cuenta</button>
+      </div>
+    </article>
+  } @else if (team(); as data) {
+    @if (student(); as learner) {
+      <div class="student-detail">
+        <button type="button" class="link back-link" [disabled]="busy()" (click)="showTab('students')"><app-icon name="left" />Mis alumnos</button>
+        <article class="card learner-header">
+          <div class="person-heading">
+            <span class="team-avatar" aria-hidden="true">{{ initials(learner.name) }}</span>
+            <div><h2>{{ learner.name }}</h2><p class="muted small">{{ learner.email }}</p></div>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn btn-secondary btn-small" [disabled]="busy()" [attr.aria-pressed]="studentView() === 'progress'" (click)="openStudent(learner, 'progress')">Ver progreso</button>
+            <button type="button" class="btn btn-primary btn-small" [disabled]="busy()" (click)="openStudent(learner, 'assign')">Asignar entrenamiento</button>
+          </div>
+        </article>
+
+        @if (studentView() === 'assign') {
+          <form class="card invite-card assign-editor" #assignForm="ngForm" (ngSubmit)="assignForm.valid && sendAssignment(learner)">
+            <h2>Asignar entrenamiento</h2>
+            <fieldset class="assignment-fields" [disabled]="busy()">
+            <label class="field"><span>Qué vas a asignar</span>
+              <select name="assignmentKind" [(ngModel)]="assignmentKind" (ngModelChange)="changeTemplate()">
+                <option value="recurring">Rutina fija semanal</option>
+                <option value="routine">Una rutina</option>
+                <option value="week" [disabled]="!hasWeek()">Mi semana tipo</option>
+              </select>
+            </label>
+            @if (assignmentKind !== 'week') {
+              <label class="field"><span>Rutina</span>
+                <select name="routineId" [(ngModel)]="routineId" (ngModelChange)="changeTemplate()" required>
+                  <option value="">Elegí una rutina</option>
+                  @for (routine of store.routines(); track routine.id) { <option [value]="routine.id">{{ routine.name }}</option> }
+                </select>
+              </label>
+            } @else {
+              <p class="muted">Se envían las rutinas de tu semana tipo. El alumno decide cuándo guardarlas en su calendario.</p>
+            }
+            @if (assignmentKind === 'recurring') {
+              <fieldset class="assignment-days">
+                <legend>Se repite todas las semanas</legend>
+                <div class="assignment-day-options">
+                  @for (day of weekdayNames; track day; let i = $index) {
+                    <label class="assignment-day" [class.is-selected]="assignmentWeekdays().includes(i)">
+                      <input type="checkbox" [checked]="assignmentWeekdays().includes(i)" (change)="toggleAssignmentDay(i, $any($event.target).checked)">
+                      <span>{{ day }}</span>
+                    </label>
+                  }
+                </div>
+              </fieldset>
+            }
+            @if (assignmentKind !== 'week' && routineId) {
+              <div class="recipient-list">
+                <h3>Destinatarios</h3>
+                <strong>{{learner.name}}</strong>
+                @for (person of data.students; track person.id) {
+                  @if (person.id !== learner.id) {
+                    <label class="assignment-day" [class.is-selected]="extraStudents.has(person.id)">
+                      <input type="checkbox" [checked]="extraStudents.has(person.id)" (change)="selectExtra(person.id,$any($event.target).checked)">
+                      <span>{{ person.name }} <small>{{ person.email }}</small></span>
+                    </label>
+                  }
+                }
+              </div>
+              <p class="muted small">Revisá la versión de cada alumno. Los ajustes se aplican solo a esa persona y la rutina base se conserva.</p>
+              @for (person of recipients(); track person.id) {
+                @let list = entries(person.id);
+                <details class="personalization" [open]="person.id === learner.id">
+                  <summary>{{person.name}} · {{list.length}} ejercicios</summary>
+                  @for (entry of list; track entry; let i=$index) {
+                    @let key = person.id+'-'+i;
+                    <div class="variant-row">
+                      <label class="field"><span>Ejercicio {{i+1}}</span>
+                        <select [name]="'exercise-'+key" [ngModel]="entry.exerciseId" (ngModelChange)="changeExercise(entry,$event)">
+                          @for(ex of store.exercises(); track ex.id) { <option [value]="ex.id">{{ex.name}}</option> }
+                        </select>
+                      </label>
+                      <div class="variant-values">
+                        <label class="field"><span>Series</span><input type="number" min="1" max="30" required [name]="'sets-'+key" [(ngModel)]="entry.sets"></label>
+                        @if (entry.durationSeconds !== undefined) {
+                          <label class="field"><span>Tiempo (s)</span><input type="number" min="1" max="36000" required [name]="'time-'+key" [(ngModel)]="entry.durationSeconds"></label>
+                        } @else {
+                          <label class="field"><span>Reps</span><input type="number" min="1" max="999" required [name]="'reps-'+key" [(ngModel)]="entry.reps"></label>
+                          <label class="field"><span>Carga (kg)</span><input type="number" min="0" max="2000" step="any" inputmode="decimal" required [name]="'kg-'+key" [(ngModel)]="entry.weight"></label>
+                        }
+                        <label class="field"><span>Descanso (s)</span><input type="number" min="0" max="3600" required [name]="'rest-'+key" [(ngModel)]="entry.restSeconds"></label>
+                      </div>
+                      @if(list.length>1){<button class="link" type="button" (click)="list.splice(i,1)">Quitar ejercicio</button>}
+                    </div>
+                  }
+                  <button class="btn btn-secondary btn-small" type="button" [disabled]="list.length>=50" (click)="addExercise(person.id)">Agregar ejercicio</button>
+                </details>
+              }
+            }
+            </fieldset>
+            @if(failed.length){ <p class="form-error">Reintentá los envíos pendientes de {{failed.join(', ')}}.</p> }
+            @if(assignForm.invalid && assignForm.dirty && routineId) { <p class="form-error">Revisá los valores de cada alumno.</p> }
+            <button type="submit" class="btn btn-primary invite-action"
+              [disabled]="busy() || !assignForm.valid || (assignmentKind === 'week' && !hasWeek()) || (assignmentKind === 'recurring' && !assignmentWeekdays().length)">{{failed.length ? 'Reintentar pendientes' : extraStudents.size ? 'Enviar a '+recipients().length+' alumnos' : 'Enviar asignación'}}</button>
+          </form>
+        } @else {
+          @if (queries(learner.id).length) {
+            <article class="card progress-card">
+              <h2>Consultas</h2>
+              @for (q of queries(learner.id); track q.id) {
+                <section class="consultation">
+                  <strong>{{q.routineName}} · {{date(q.finishedAt)}}</strong>
+                  <p>{{q.question}}</p>
+                  @if (q.reply) { <p class="muted">Tu respuesta · {{q.reply}}</p> }
+                  @else {
+                    <label class="field"><span>Tu respuesta para {{learner.name}}</span>
+                      <textarea rows="2" maxlength="1000" [(ngModel)]="replies[q.id]"></textarea>
+                    </label>
+                    <button class="btn btn-primary btn-small" type="button" (click)="answer(q.id)" [disabled]="busy() || !replies[q.id]?.trim()">Enviar respuesta</button>
+                  }
+                </section>
+              }
+            </article>
+          }
+          <article class="card progress-card">
+            <h2>Últimas sesiones</h2>
+            @if (progress(); as report) {
+              @if (report.weight; as weight) {
+                <p class="weight-summary"><strong>{{ number(weight.weight) }} kg</strong><span>Peso compartido · {{ date(weight.date) }}</span></p>
+              }
+              @for (workout of report.sessions; track workout.id) {
+                <details class="team-session">
+                  <summary><strong>{{ workout.name }}</strong><span class="muted small">{{workout.partial ? 'Parcial · ' : ''}}{{ date(workout.finishedAt) }} · {{ workout.sets.length }} {{ workout.sets.length === 1 ? 'serie' : 'series' }}</span></summary>
+                  <ul class="session-sets">
+                    @for (set of workout.sets; track $index) {
+                      <li><span>{{ set.exerciseName }}</span>
+                        <span class="muted small">@if(set.targetKg !== undefined) {Indicado {{number(set.targetKg)}} kg · Registró }{{ set.durationSeconds !== null ? set.durationSeconds + ' s' : set.reps + ' rep. · ' + number(set.weight) + ' kg' }}</span></li>
+                    }
+                  </ul>
+                </details>
+              } @empty { <p class="muted">Todavía no hay sesiones completadas.</p> }
+            } @else if (busy()) { <p role="status">Cargando progreso…</p> }
+          </article>
+        }
+        <button type="button" class="link unlink-link" [disabled]="busy()" (click)="unlinkConfirmation.set({ role: 'student', person: learner })">Desvincular alumno</button>
+      </div>
+    } @else {
+      <div class="team-toolbar">
+        <div class="segmented team-tabs" role="group" aria-label="Vínculos de entrenamiento">
+          <button type="button" [class.is-active]="tab() === 'students'" [attr.aria-pressed]="tab() === 'students'" (click)="showTab('students')">Mis alumnos</button>
+          <button type="button" [class.is-active]="tab() === 'trainers'" [attr.aria-pressed]="tab() === 'trainers'" (click)="showTab('trainers')">Mis entrenadores</button>
+        </div>
+        @if (tab() === 'students') {
+          <button type="button" class="btn btn-primary" [attr.aria-expanded]="inviteOpen()" (click)="inviteOpen.set(!inviteOpen())"><app-icon name="plus" />Invitar alumno</button>
+        } @else {
+          <button type="button" class="btn btn-secondary" (click)="weightRequested.emit()"><app-icon name="chart" />Registrar peso</button>
+        }
+      </div>
+
+      @if (tab() === 'students') {
+        @if (inviteOpen()) {
+          <form class="card invite-card" #inviteForm="ngForm" (ngSubmit)="inviteForm.valid && createInvite()">
+            <h2>Creá una invitación</h2>
+            <p class="muted">El alumno podrá usar el enlace con este email durante 7 días.</p>
+            <label class="field"><span>Email del alumno</span><input type="email" name="studentEmail" [(ngModel)]="inviteEmail" (ngModelChange)="inviteLink.set('')" maxlength="254" required email></label>
+            <button type="submit" class="btn btn-primary invite-action" [disabled]="busy() || !inviteForm.valid">Generar enlace</button>
+            @if (inviteLink(); as link) {
+              <label class="field"><span>Enlace para compartir</span><input #linkField type="text" [value]="link" readonly></label>
+              <button type="button" class="btn btn-secondary invite-action" (click)="copyInvite(linkField)"><app-icon name="share" />Copiar enlace</button>
+            }
+          </form>
+        }
+
+        @if (data.students.length) {
+          <label class="field team-filter"><span>Seguimiento semanal</span>
+            <select [ngModel]="filter()" (ngModelChange)="filter.set($event)">
+              <option value="all">Todos los alumnos</option>
+              <option value="pending">Asignación sin aceptar</option>
+              <option value="inactive">Sin registro del plan esta semana</option>
+              <option value="questions">Consultas pendientes</option>
+            </select>
+          </label>
+        }
+        <div class="team-card-grid">
+          @for (learner of roster(); track learner.id) {
+            <article class="card person-card">
+              <div class="person-heading">
+                <span class="team-avatar" aria-hidden="true">{{ initials(learner.name) }}</span>
+                <div><h2>{{ learner.name }}</h2><p class="muted small">{{ learner.email }}</p></div>
+              </div>
+              <dl class="learner-stats">
+                <div><dt>Sesiones</dt><dd>{{ learner.sessions }}</dd></div>
+                <div><dt>Última sesión</dt><dd>{{ learner.lastSessionAt ? date(learner.lastSessionAt) : 'Sin registro' }}</dd></div>
+              </dl>
+              @if (learner.lastAssignment) { <p class="muted small">Última asignación · <strong>{{ learner.lastAssignment }}</strong></p> }
+              @if (learner.weekly; as w) {
+                <div class="followup">
+                  <strong>Esta semana · {{w.completed}} de {{w.planned}} previstas</strong>
+                  @if(w.partial){<span>{{w.partial}} parciales</span>}
+                  <span>{{w.next ? 'Próxima · '+date(w.next) : 'Sin próxima sesión programada'}}</span>
+                  @if (w.pending) { <span>{{w.pending}} sin aceptar</span> }
+                  @else if (learner.lastAssignment) { <span>Asignación guardada</span> }
+                  @if (unanswered(learner.id)) {<strong>Consultas pendientes · {{unanswered(learner.id)}}</strong>}
+                </div>
+              }
+              <div class="actions learner-actions">
+                <button type="button" class="btn btn-secondary btn-small" [disabled]="busy()" (click)="openStudent(learner, 'progress')">Ver progreso</button>
+                <button type="button" class="btn btn-primary btn-small" [disabled]="busy()" (click)="openStudent(learner, 'assign')">Asignar</button>
+              </div>
+            </article>
+          } @empty {
+            <article class="card team-empty">
+              <div class="team-avatar"><app-icon name="user" /></div>
+              @if(data.students.length){
+                <h2>No hay alumnos con este filtro</h2><button type="button" class="link" (click)="filter.set('all')">Mostrar todos</button>
+              } @else {
+                <h2>Todavía no tenés alumnos</h2>
+                <p class="muted">Generá una invitación y compartila. El alumno aparecerá acá cuando la acepte.</p>
+              }
+            </article>
+          }
+        </div>
+      } @else {
+        <div class="team-card-grid">
+          @for (trainer of data.trainers; track trainer.id) {
+            <article class="card person-card">
+              <div class="person-heading">
+                <span class="team-avatar" aria-hidden="true">{{ initials(trainer.name) }}</span>
+                <div><h2>{{ trainer.name }}</h2><p class="muted small">{{ trainer.email }}</p></div>
+              </div>
+              <div class="trainer-permissions">
+                <p class="muted small">{{ trainer.sharesWeight ? 'Compartís tu última medición de peso.' : 'Tu peso corporal es privado.' }}</p>
+                <button type="button" class="btn btn-secondary btn-small" [attr.aria-pressed]="trainer.sharesWeight" [disabled]="busy()" (click)="setWeightSharing(trainer)">{{ trainer.sharesWeight ? 'Dejar de compartir peso' : 'Compartir peso' }}</button>
+              </div>
+              <div class="assigned-list">
+                <h3>Asignaciones recientes</h3>
+                @for (assignment of assignmentsFor(trainer.id); track assignment.id) {
+                    <div class="assigned-item">
+                      <div>
+                        <strong>{{ assignmentTitle(assignment) }}</strong>
+                        @if (assignment.weekMode === 'merge') { <p class="muted small">Cada semana · {{ scheduledDays(assignment) }}</p> }
+                        @else { <p class="muted small">{{ date(assignment.createdAt) }}</p> }
+                      </div>
+                      @if (!saved(assignment)) {
+                        <details class="plan-preview" [id]="'plan-'+assignment.id" [open]="openedPlan()===assignment.id">
+                          <summary>Revisar rutina</summary>
+                          @for (r of assignment.routines; track r.id) {
+                            <strong>{{r.name}}</strong>
+                            @for (ex of r.exercises; track $index) {
+                              <p class="small">{{exerciseName(ex.exerciseId)}} · {{ex.sets}} × {{ex.durationSeconds ? ex.durationSeconds+' s' : ex.reps+' rep. · '+number(ex.weight)+' kg'}} · descanso {{ex.restSeconds}} s</p>
+                            }
+                          }
+                          @if (assignment.week; as week) {
+                            <strong>Tu semana desde hoy</strong>
+                            @for(slot of week; track $index; let i=$index) {
+                              @if (slot || assignment.weekMode!=='merge') {
+                                <p class="small">{{weekdayNames[i]}} · {{routineName(store.weeklyPlan()[i])}} → {{assignedName(assignment,slot)}}</p>
+                              }
+                            }
+                            @for(exception of exceptions(assignment); track exception.id) {
+                              <p class="small">Se conserva {{date(exception.date)}} · {{routineName(exception.routineId)}}</p>
+                            }
+                          }
+                          <button type="button" class="link" (click)="later.emit()">Dejar para después</button>
+                        </details>
+                      }
+                      @if (saved(assignment)) {
+                        <button type="button" class="link" (click)="assignment.week ? calendarRequested.emit() : libraryRequested.emit()">{{ assignment.week ? 'Ver calendario' : 'Ver mis rutinas' }}</button>
+                      } @else if (replaceConfirmation()?.id === assignment.id) {
+                        <p class="small">{{ assignment.weekMode === 'merge' ? 'Ya tenés rutinas en alguno de esos días. ¿Querés reemplazarlas?' : '¿Reemplazar tu semana tipo por esta asignación?' }}</p>
+                        <div class="actions">
+                          <button type="button" class="btn btn-primary btn-small" [disabled]="busy()" (click)="saveAssignment(assignment)">{{ assignment.weekMode === 'merge' ? 'Confirmar días' : 'Reemplazar semana' }}</button>
+                          <button type="button" class="link" (click)="replaceConfirmation.set(null)">Cancelar</button>
+                        </div>
+                      } @else {
+                        <button type="button" class="btn btn-secondary btn-small" [disabled]="busy()" (click)="saveAssignment(assignment)">{{ assignment.weekMode === 'merge' ? 'Guardar rutina semanal' : assignment.week ? 'Guardar semana' : 'Agregar rutina' }}</button>
+                      }
+                    </div>
+                } @empty { <p class="muted small">Todavía no hay asignaciones.</p> }
+              </div>
+              @for (q of messages(trainer.id); track q.id) {
+                <div class="consultation">
+                  <strong>{{q.routineName}} · {{date(q.finishedAt)}}</strong>
+                  <p>{{q.question}}</p><p class="muted">{{q.reply || 'Esperando respuesta'}}</p>
+                </div>
+              }
+              <button type="button" class="link unlink-link" [disabled]="busy()" (click)="unlinkConfirmation.set({ role: 'trainer', person: trainer })">Desvincular entrenador</button>
+            </article>
+          } @empty {
+            <article class="card team-empty">
+              <div class="team-avatar"><app-icon name="user" /></div>
+              <h2>Todavía no tenés entrenador</h2>
+              <p class="muted">Abrí el enlace de invitación que te envíe tu profe para vincular tu cuenta.</p>
+            </article>
+          }
+        </div>
+      }
+    }
+
+    @if (unlinkConfirmation(); as current) {
+      <article class="card invite-card" aria-labelledby="unlink-title">
+        <h2 id="unlink-title">¿Desvincular a {{ current.person.name }}?</h2>
+        <p class="muted">Se corta el acceso compartido a las sesiones y asignaciones. Las rutinas que ya guardaste siguen en tu cuenta.</p>
+        <div class="actions">
+          <button type="button" class="btn btn-danger" [disabled]="busy()" (click)="unlink()">Confirmar desvinculación</button>
+          <button type="button" class="btn btn-secondary" (click)="unlinkConfirmation.set(null)">Cancelar</button>
+        </div>
+      </article>
+    }
+  } @else if (error()) {
+    <button type="button" class="btn btn-secondary invite-action" [disabled]="busy()" (click)="reload()">Volver a intentar</button>
+  } @else {
+    <p class="muted" role="status">Cargando vínculos…</p>
+  }
+</section>

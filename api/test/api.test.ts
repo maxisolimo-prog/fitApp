@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { after, before, test } from 'node:test';
@@ -9,11 +10,15 @@ import { createPool } from '../src/db.ts';
 import { migrate } from '../src/migrate.ts';
 import {loadCoachUsage,reserveCoachUsage} from '../src/coach-usage.ts';
 import type {CoachUsage} from '../../src/app/core/coach-usage.ts';
-import { buildWorkout, completeWorkout, createInitialState } from '../../src/app/core/workout-utils.ts';
+import { buildWorkout, completeWorkout, createInitialState, FREE_WORKOUT_ROUTINE_ID, workoutTimedSeconds, workoutVolume } from '../../src/app/core/workout-utils.ts';
+import { createQaState } from '../../scripts/qa-state.ts';
 
 let pool: Pool;
 let server: Server;
 let base = '';
+const resetOrigin = 'https://qa.fitapp.example';
+const recoveryInbox = new Map<string, string[]>();
+const googleUsers = new Map<string, { subject: string; email: string }>();
 
 before(async () => {
   const testConfig = dbConfig(true);
@@ -33,7 +38,24 @@ before(async () => {
     setup.release();
   }
   await migrate(pool);
-  server = createApp(pool, { limitScale: 100 }).listen(0, '127.0.0.1');
+  server = createApp(pool, {
+    limitScale: 100,
+    resetDelivery: {
+      origins: new Set([resetOrigin]),
+      async send(address, link) { recoveryInbox.set(address, [...(recoveryInbox.get(address) ?? []), link]); },
+    },
+    google: {
+      origins: new Set([resetOrigin]),
+      signingKey: 'qa-only-attempt-signing-key',
+      authorizationUrl: attempt => 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ state: attempt.state }),
+      async exchange(code) {
+        const profile = googleUsers.get(code);
+        googleUsers.delete(code);
+        if (!profile) throw new Error('Código de prueba inválido.');
+        return profile;
+      },
+    },
+  }).listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }, { timeout: 30_000 });
@@ -47,17 +69,25 @@ after(async () => {
 }, { timeout: 10_000 });
 
 class Client {
-  cookie = '';
+  private readonly cookies = new Map<string, string>();
+  get cookie() { return [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; '); }
   async call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
     const response = await fetch(base + path, {
-      method,
+      method, redirect: 'manual',
       headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(this.cookie ? { Cookie: this.cookie } : {}), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const setCookie = response.headers.get('set-cookie');
-    if (setCookie) this.cookie = setCookie.split(';')[0].endsWith('=') ? '' : setCookie.split(';')[0];
+    for (const header of response.headers.getSetCookie()) {
+      const [name, value] = header.split(';')[0].split('=');
+      if (value) this.cookies.set(name, value);
+      else this.cookies.delete(name);
+    }
     const text = await response.text();
-    return { status: response.status, data: text ? JSON.parse(text) : null, setCookie };
+    return {
+      status: response.status, data: text && response.headers.get('Content-Type')?.includes('application/json') ? JSON.parse(text) : null,
+      setCookie, location: response.headers.get('location'),
+    };
   }
 }
 
@@ -68,6 +98,8 @@ function sampleState() {
   const state = createInitialState();
   state.profile.name = 'María';
   state.profile.weight = 68.5;
+  state.profile.heightCm = 171.5;
+  state.profile.setupStage = 'done';
   state.profile.focus = 'grasa';
   state.profile.place = 'casa-pesas';
   state.favoriteExerciseIds = ['bench-press', 'treadmill'];
@@ -109,17 +141,152 @@ test('register, session cookie, me and logout', async () => {
   assert.equal((await client.call('GET', '/api/auth/me')).status, 401);
 });
 
+test('sessions survive browser restart, expire after 30 days and are revoked by logout', async () => {
+  const client = new Client();
+  const address = email();
+  const credentials = { email: address, password: 'contraseña-persistente' };
+  const registered = await client.call('POST', '/api/auth/register', credentials);
+  assert.equal(registered.status, 201);
+  assert.match(registered.setCookie ?? '', /Max-Age=2592000(?:;|$)/i);
+  const sessionCookie = client.cookie;
+  const [rows] = await pool.execute(
+    'SELECT TIMESTAMPDIFF(DAY, created_at, expires_at) AS days FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = ?)', [address],
+  );
+  assert.deepEqual(rows, [{ days: 30 }]);
+  const afterReopen = await new Client().call('GET', '/api/auth/me', undefined, { Cookie: sessionCookie });
+  assert.equal(afterReopen.status, 200);
+  assert.equal(afterReopen.setCookie, null);
+  await pool.execute(`UPDATE sessions SET created_at = UTC_TIMESTAMP(3) - INTERVAL 31 DAY,
+    expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 DAY WHERE user_id = (SELECT id FROM users WHERE email = ?)`, [address]);
+  assert.equal((await new Client().call('GET', '/api/auth/me', undefined, { Cookie: sessionCookie })).status, 401);
+  const loggedIn = await client.call('POST', '/api/auth/login', credentials);
+  assert.equal(loggedIn.status, 200);
+  assert.match(loggedIn.setCookie ?? '', /Max-Age=2592000(?:;|$)/i);
+  const freshCookie = client.cookie;
+  assert.equal((await client.call('POST', '/api/auth/logout', {})).status, 204);
+  assert.equal((await new Client().call('GET', '/api/auth/me', undefined, { Cookie: freshCookie })).status, 401);
+});
+
+async function googleStart(client: Client, intent: 'login' | 'link' | 'delete') {
+  const response = await client.call('POST', '/api/auth/google/start', { intent }, { Origin: resetOrigin });
+  assert.equal(response.status, 200);
+  assert.match(response.setCookie ?? '', /HttpOnly; Secure; SameSite=Lax/i);
+  return new URL(response.data.url).searchParams.get('state')!;
+}
+
+async function googleFinish(client: Client, state: string, subject: string, address: string) {
+  const code = `qa-${state}`;
+  googleUsers.set(code, { subject, email: address });
+  return client.call('GET', '/api/auth/google/callback?' + new URLSearchParams({ code, state }));
+}
+
+test('B-49: Google creates an account, restores it by subject and confirms deletion with the same identity', async () => {
+  const address = email();
+  const subject = `new-${address}`;
+  const client = new Client();
+  const untrusted = await client.call('POST', '/api/auth/google/start', { intent: 'login' }, { Origin: 'https://elsewhere.example' });
+  assert.equal(untrusted.status, 503);
+  const attempt = await googleStart(client, 'login');
+  const badState = await client.call('GET', '/api/auth/google/callback?code=ignored&state=invalid');
+  assert.equal(badState.location, '/?google=failed#profile');
+  const result = await googleFinish(client, attempt, subject, address);
+  assert.equal(result.location, '/?google=ok#profile');
+  assert.equal((await client.call('GET', '/api/auth/me')).data.email, address);
+  const status = await client.call('POST', '/api/auth/google/status', {}, { Origin: resetOrigin });
+  assert.deepEqual(status.data, { enabled: true, linked: true, hasPassword: false });
+  assert.equal((await new Client().call('POST', '/api/auth/login', { email: address, password: 'otra-contraseña' })).status, 401);
+  assert.equal((await client.call('POST', '/api/auth/logout', {})).status, 204);
+  assert.equal((await googleFinish(client, await googleStart(client, 'login'), subject, email())).location, '/?google=ok#profile');
+  assert.equal((await client.call('GET', '/api/auth/me')).data.email, address);
+  assert.equal((await googleFinish(client, await googleStart(client, 'delete'), 'other-subject', address)).location, '/?google=different#profile');
+  assert.equal((await googleFinish(client, await googleStart(client, 'delete'), subject, address)).location, '/?google=deleted#profile');
+  assert.equal((await client.call('GET', '/api/auth/me')).status, 401);
+});
+
+test('B-49: email collision requires a signed-in link and Google then loads the same history', async () => {
+  const address = email();
+  const passwordSession = new Client();
+  assert.equal((await passwordSession.call('POST', '/api/auth/register', { email: address, password: 'contraseña-enlazada' })).status, 201);
+  assert.equal((await passwordSession.call('PUT', '/api/state', { baseRevision: 0, state: sampleState() })).status, 200);
+  const expected = (await passwordSession.call('GET', '/api/state')).data;
+  const googleSession = new Client();
+  const subject = `linked-${address}`;
+  assert.equal((await googleFinish(googleSession, await googleStart(googleSession, 'login'), subject, address)).location, '/?google=existing#profile');
+  assert.equal((await googleSession.call('GET', '/api/auth/me')).status, 401);
+  assert.equal((await googleFinish(passwordSession, await googleStart(passwordSession, 'link'), subject, email())).location, '/?google=different#profile');
+  assert.equal((await googleFinish(passwordSession, await googleStart(passwordSession, 'link'), subject, address)).location, '/?google=linked#profile');
+  assert.equal((await googleFinish(googleSession, await googleStart(googleSession, 'login'), subject, address)).location, '/?google=ok#profile');
+  assert.deepEqual((await googleSession.call('GET', '/api/state')).data, expected);
+});
+
 test('register rejects duplicates, short passwords and bad emails; login checks the password', async () => {
   const client = new Client();
   const address = email();
+  const password = 'gym123';
   assert.equal((await client.call('POST', '/api/auth/register', { email: address, password: 'corta' })).status, 400);
   assert.equal((await client.call('POST', '/api/auth/register', { email: 'no-es-email', password: 'una-clave-larga' })).status, 400);
-  assert.equal((await client.call('POST', '/api/auth/register', { email: address, password: 'una-clave-larga' })).status, 201);
+  assert.equal((await client.call('POST', '/api/auth/register', { email: address, password })).status, 201);
   assert.equal((await new Client().call('POST', '/api/auth/register', { email: address.toUpperCase(), password: 'otra-clave-larga' })).status, 409);
   assert.equal((await new Client().call('POST', '/api/auth/login', { email: address, password: 'incorrecta-123' })).status, 401);
   assert.equal((await new Client().call('POST', '/api/auth/login', { email: 'nadie@example.com', password: 'incorrecta-123' })).status, 401);
-  const login = await new Client().call('POST', '/api/auth/login', { email: ` ${address.toUpperCase()} `, password: 'una-clave-larga' });
+  const login = await new Client().call('POST', '/api/auth/login', { email: ` ${address.toUpperCase()} `, password });
   assert.equal(login.status, 200);
+});
+
+test('QA-09: resets a password once, expires links, and preserves revision, workouts and measurements', async () => {
+  const client = new Client();
+  const address = email();
+  const password = 'contraseña-anterior-qa';
+  assert.equal((await client.call('POST', '/api/auth/register', { email: address, password })).status, 201);
+  assert.equal((await client.call('PUT', '/api/state', { baseRevision: 0, state: sampleState() })).status, 200);
+  const before = (await client.call('GET', '/api/state')).data;
+  const visitor = new Client();
+  const headers = { Origin: resetOrigin };
+  const unknown = await visitor.call('POST', '/api/auth/recovery', { email: email() }, headers);
+  assert.equal(unknown.status, 202);
+  assert.equal((await visitor.call('POST', '/api/auth/recovery', { email: address }, { Origin: 'https://elsewhere.example' })).status, 503);
+  async function requestLink(index: number) {
+    const response = await visitor.call('POST', '/api/auth/recovery', { email: address }, headers);
+    assert.deepEqual(response, unknown);
+    for (let i = 0; i < 150 && !recoveryInbox.get(address)?.[index]; i++) await delay(20);
+    const message = recoveryInbox.get(address)?.[index];
+    assert.ok(message, 'El correo debe llegar al buzón de QA.');
+    const link = new URL(message);
+    assert.equal(link.origin, resetOrigin);
+    assert.equal(link.search, '');
+    assert.match(link.hash, /^#restablecer=[\w-]{43}$/);
+    return link.hash.slice('#restablecer='.length);
+  }
+  const expired = await requestLink(0);
+  await pool.execute(
+    'UPDATE password_resets SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 SECOND WHERE user_id = (SELECT id FROM users WHERE email = ?)',
+    [address],
+  );
+  assert.equal((await visitor.call('POST', '/api/auth/reset', { token: expired, password: 'nueva-contraseña-qa' })).status, 422);
+  const token = await requestLink(1);
+  assert.equal((await visitor.call('POST', '/api/auth/reset', { token, password: 'corta' })).status, 400);
+  const attempts = await Promise.all(['rutina', 'pesas2'].map(async next => ({
+    password: next, status: (await visitor.call('POST', '/api/auth/reset', { token, password: next })).status,
+  })));
+  assert.deepEqual(attempts.map(attempt => attempt.status).sort(), [204, 422]);
+  assert.equal((await client.call('GET', '/api/state')).status, 401);
+  assert.equal((await visitor.call('POST', '/api/auth/login', { email: address, password })).status, 401);
+  assert.equal((await visitor.call('POST', '/api/auth/login', { email: address, password: attempts.find(attempt => attempt.status === 204)!.password })).status, 200);
+  assert.deepEqual((await visitor.call('GET', '/api/state')).data, before);
+});
+
+test('sync preserves an empty quick workout without creating a routine or linking a program step', async () => {
+  const client = new Client();
+  assert.equal((await client.call('POST', '/api/auth/register', { email: email(), password: 'contraseña-qa' })).status, 201);
+  const state = createInitialState();
+  state.activeWorkout = {
+    id: 'quick-qa', routineId: FREE_WORKOUT_ROUTINE_ID, routineName: 'Entrenamiento rápido',
+    startedAt: '2026-11-24T12:00:00.000Z', finishedAt: null, sets: [],
+  };
+  assert.equal((await client.call('PUT', '/api/state', { baseRevision: 0, state })).status, 200);
+  const read = await client.call('GET', '/api/state');
+  assert.deepEqual(read.data.state.activeWorkout, state.activeWorkout);
+  assert.deepEqual(read.data.state.routines, state.routines);
 });
 
 test('state requires a session and non-JSON writes are refused', async () => {
@@ -152,6 +319,36 @@ test('coach exige cuenta, respeta marca, valida respuestas y conserva el límite
     const after=await fetch(origin+'/api/coach/usage?brand=fitapp',{headers:{Cookie:client.cookie}}).then(r=>r.json()) as {usage:CoachUsage};
     assert.equal(after.usage.daily.remaining,8);assert.equal(after.usage.monthly.remaining,0);
   }finally{await new Promise(resolve=>aiServer.close(resolve));}
+});
+
+test('el chat requiere cuenta para consultar IA y la respuesta deja el progreso intacto', async () => {
+  const client = new Client();
+  await client.call('POST', '/api/auth/register', { email: email(), password: 'una-clave-larga' });
+  const before = (await client.call('GET', '/api/state')).data;
+  let calls = 0;
+  const aiServer = createApp(pool, {
+    coach: { apiKey: 'fake-key', model: 'test', endpoint: 'https://example.invalid/ai', monthlyLimit: 100, brands: ['fitapp'] },
+    coachFetch: async () => {
+      calls++;
+      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: 'Compará series del mismo ejercicio.' } }] });
+    },
+  }).listen(0, '127.0.0.1');
+  await new Promise(resolve => aiServer.once('listening', resolve));
+  const origin = `http://127.0.0.1:${(aiServer.address() as AddressInfo).port}`;
+  const call = (prompt: string, cookie = client.cookie) => fetch(origin + '/api/coach/progress', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ brand: 'fitapp', prompt }),
+  });
+  try {
+    assert.deepEqual(await (await fetch(origin + '/api/coach/progress?brand=fitapp')).json(), { enabled: true });
+    assert.equal((await call('¿Cómo leo mis series?', '')).status, 401);
+    assert.equal((await call('¿Qué hago con el dolor de rodilla?')).status, 422);
+    assert.equal(calls, 0);
+    assert.deepEqual(await (await call('¿Cómo leo mis series?')).json(), { answer: 'Compará series del mismo ejercicio.' });
+    assert.equal(calls, 1);
+    assert.deepEqual((await client.call('GET', '/api/state')).data, before);
+  } finally {
+    await new Promise(resolve => aiServer.close(resolve));
+  }
 });
 
 test('las reservas diarias son atómicas, persisten entre conexiones y se borran con la cuenta',async()=>{
@@ -194,6 +391,72 @@ test('a full state round trips through the relational tables exactly', async () 
   assert.deepEqual((await client.call('GET', '/api/state')).data.state, state, 'quitar favoritos también se guarda');
 });
 
+test('otro dispositivo recupera el progreso de dominadas, cardio y peso corporal desde MariaDB', async () => {
+  const original = new Client();
+  const secondDevice = new Client();
+  const credentials = { email: email(), password: 'clave-qa-progreso' };
+  const state = createQaState(new Date(2026, 0, 21, 12));
+
+  assert.equal((await original.call('POST', '/api/auth/register', credentials)).status, 201);
+  assert.equal((await original.call('PUT', '/api/state', { baseRevision: 0, state })).status, 200);
+  assert.equal((await secondDevice.call('GET', '/api/state')).status, 401);
+  assert.equal((await secondDevice.call('POST', '/api/auth/login', credentials)).status, 200);
+
+  const restored = await secondDevice.call('GET', '/api/state');
+  assert.equal(restored.status, 200);
+  assert.deepEqual(restored.data, { revision: 1, state });
+  const history = restored.data.state.history as typeof state.history;
+  const pullUps = history.filter(workout => workout.routineId === 'qa-dominadas')
+    .map(workout => workout.sets.filter(set => set.exerciseId === 'pull-up' && set.completed));
+  assert.deepEqual(pullUps.map(sets => Math.max(...sets.map(set => set.weight))), [6.25, 2.5, 0]);
+  assert.equal(pullUps[0].reduce((reps, set) => reps + set.reps, 0), 24);
+  assert.equal(workoutVolume({ sets: pullUps[0] }), 150);
+  assert.equal(workoutTimedSeconds(history.find(workout => workout.routineId === 'qa-cinta')!), 1200);
+  assert.equal(restored.data.state.weights.at(-1)?.weight, 75.2);
+});
+
+test('una sesión vencida exige ingresar de nuevo y conserva el progreso guardado', async () => {
+  const client = new Client();
+  const credentials = { email: email(), password: 'clave-qa-vencimiento' };
+  const state = createQaState(new Date(2026, 0, 21, 12));
+  assert.equal((await client.call('POST', '/api/auth/register', credentials)).status, 201);
+  assert.equal((await client.call('PUT', '/api/state', { baseRevision: 0, state })).status, 200);
+  await pool.query(`
+    UPDATE sessions INNER JOIN users ON users.id = sessions.user_id
+    SET sessions.expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 DAY WHERE users.email = ?
+  `, [credentials.email]);
+
+  assert.equal((await client.call('GET', '/api/auth/me')).status, 401);
+  assert.equal((await client.call('PUT', '/api/state', { baseRevision: 1, state: createInitialState() })).status, 401);
+  assert.equal((await client.call('POST', '/api/auth/login', credentials)).status, 200);
+  assert.deepEqual((await client.call('GET', '/api/state')).data, { revision: 1, state });
+});
+
+test('dos dispositivos que guardan a la vez producen una revisión y un conflicto sin mezclar datos', async () => {
+  const devices = [new Client(), new Client()];
+  const credentials = { email: email(), password: 'clave-qa-concurrencia' };
+  const state = createQaState(new Date(2026, 0, 21, 12));
+  assert.equal((await devices[0].call('POST', '/api/auth/register', credentials)).status, 201);
+  assert.equal((await devices[0].call('PUT', '/api/state', { baseRevision: 0, state })).status, 200);
+  assert.equal((await devices[1].call('POST', '/api/auth/login', credentials)).status, 200);
+
+  const changes = [74.8, 75.6].map(weight => {
+    const draft = structuredClone(state);
+    draft.profile.weight = weight;
+    draft.weights[draft.weights.length - 1].weight = weight;
+    return draft;
+  });
+  const results = await Promise.all(devices.map((device, index) => device.call('PUT', '/api/state', { baseRevision: 1, state: changes[index] })));
+  assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
+  const winner = results.findIndex(result => result.status === 200);
+  assert.equal(results[winner].data.revision, 2);
+  assert.equal(results[1 - winner].data.revision, 2);
+  assert.deepEqual(results[1 - winner].data.state, changes[winner]);
+  for (const device of devices) {
+    assert.deepEqual((await device.call('GET', '/api/state')).data, { revision: 2, state: changes[winner] });
+  }
+});
+
 test('stale revisions get 409 with the current server data; invalid states get 422 and change nothing', async () => {
   const client = new Client();
   await client.call('POST', '/api/auth/register', { email: email(), password: 'una-clave-larga' });
@@ -230,17 +493,125 @@ test('users only ever see their own data', async () => {
   assert.deepEqual((await alice.call('GET', '/api/state')).data.state, state);
 });
 
+test('trainer invitations, learner consent and assignments are scoped to the linked accounts', async () => {
+  const trainer = new Client(), student = new Client(), stranger = new Client();
+  const [trainerEmail, studentEmail, strangerEmail] = [email(), email(), email()];
+  for (const [client, address] of [[trainer, trainerEmail], [student, studentEmail], [stranger, strangerEmail]] as const) {
+    assert.equal((await client.call('POST', '/api/auth/register', { email: address, password: 'entrenamiento-qa' })).status, 201);
+  }
+  const trainerState = sampleState();
+  trainerState.profile.name = 'Profe Alex';
+  const studentState = sampleState();
+  studentState.profile.name = 'Sol';
+  assert.equal((await trainer.call('PUT', '/api/state', { baseRevision: 0, state: trainerState })).status, 200);
+  assert.equal((await student.call('PUT', '/api/state', { baseRevision: 0, state: studentState })).status, 200);
+
+  const previous = await trainer.call('POST', '/api/training/invites', { email: studentEmail });
+  const invite = await trainer.call('POST', '/api/training/invites', { email: studentEmail.toUpperCase() });
+  assert.equal(invite.status, 201);
+  const { token } = invite.data;
+  assert.equal((await student.call('GET', `/api/training/invites/${previous.data.token}`)).status, 404);
+  assert.equal((await stranger.call('GET', `/api/training/invites/${token}`)).status, 404);
+  assert.equal((await stranger.call('POST', '/api/training/invites/accept', { token })).status, 404);
+  assert.deepEqual((await student.call('GET', `/api/training/invites/${token}`)).data, { name: 'Profe Alex', email: trainerEmail });
+  const accepted = await Promise.all([1, 2].map(() => student.call('POST', '/api/training/invites/accept', { token })));
+  assert.deepEqual(accepted.map(result => result.status).sort(), [204, 404]);
+
+  const [learner] = (await trainer.call('GET', '/api/training')).data.students;
+  const [profe] = (await student.call('GET', '/api/training')).data.trainers;
+  assert.equal(learner.email, studentEmail);
+  assert.equal(learner.sessions, 1);
+  assert.equal(profe.sharesWeight, false);
+  const progressPath = `/api/training/students/${learner.id}/progress`;
+  assert.equal((await stranger.call('GET', progressPath)).status, 404);
+  const report = (await trainer.call('GET', progressPath)).data;
+  assert.equal(report.weight, null);
+  assert.equal(report.sessions.length, 1);
+  assert.equal(report.sessions[0].sets.length, studentState.history[0].sets.filter(set => set.completed).length);
+  assert.deepEqual(Object.keys(report.sessions[0].sets[0]).sort(), ['durationSeconds', 'exerciseName', 'reps', 'weight']);
+  const sharePath = `/api/training/trainers/${profe.id}/weight`;
+  assert.equal((await stranger.call('PUT', sharePath, { shareWeight: true })).status, 404);
+  assert.equal((await student.call('PUT', sharePath, { shareWeight: true })).status, 204);
+  assert.equal((await trainer.call('GET', progressPath)).data.weight.weight, 68.5);
+  assert.equal((await student.call('PUT', sharePath, { shareWeight: false })).status, 204);
+  assert.equal((await trainer.call('GET', progressPath)).data.weight, null);
+
+  const assignmentPath = `/api/training/students/${learner.id}/assignments`;
+  assert.equal((await stranger.call('POST', assignmentPath, { kind: 'week' })).status, 404);
+  const routinePayload = { kind: 'routine', routineId: 'upper-body', requestId: '11'.repeat(16) };
+  const assigned = await trainer.call('POST', assignmentPath, routinePayload);
+  assert.equal(assigned.status, 201);
+  assert.deepEqual((await trainer.call('POST', assignmentPath, routinePayload)).data, assigned.data);
+  assert.equal((await trainer.call('POST', assignmentPath, { kind: 'week' })).status, 201);
+  assert.equal((await trainer.call('POST', assignmentPath, { kind: 'recurring', routineId: 'upper-body', weekdays: [0, 0] })).status, 400);
+  assert.equal((await trainer.call('POST', assignmentPath, { kind: 'recurring', routineId: 'upper-body', weekdays: [0, 2, 4] })).status, 201);
+  const { assignments } = (await student.call('GET', '/api/training')).data;
+  assert.equal(assignments.length, 3);
+  const week = assignments.find((assignment: { week: unknown; weekMode?: string }) => assignment.week && !assignment.weekMode);
+  assert.equal(week.week[1], null);
+  assert.ok(week.routines.every((routine: { id: string }) => week.week.includes(routine.id) && routine.id.startsWith('asignada-')));
+  const recurring = assignments.find((assignment: { weekMode?: string }) => assignment.weekMode === 'merge');
+  const recurringId = recurring.routines[0].id;
+  assert.deepEqual(recurring.week, [recurringId, null, recurringId, null, recurringId, null, null]);
+  assert.equal(recurring.routines.length, 1);
+  assert.deepEqual((await student.call('GET', '/api/state')).data.state.weeklyPlan, studentState.weeklyPlan);
+  assert.deepEqual((await stranger.call('GET', '/api/training')).data.assignments, []);
+
+  const variant={...trainerState.routines[0].exercises[0],weight:35};
+  assert.equal((await trainer.call('POST',assignmentPath,{kind:'routine',routineId:'upper-body',exercises:[{...variant,sets:-1}]})).status,422);
+  assert.equal((await trainer.call('POST',assignmentPath,{kind:'routine',routineId:'upper-body',exercises:[variant]})).status,201);
+  assert.equal((await trainer.call('GET','/api/training')).data.students[0].weekly.pending,4);
+  const changed={...studentState,routines:[...studentState.routines,...recurring.routines],weeklyPlan:recurring.week,
+    previousWeeks:[{until:'2026-12-11',plan:studentState.weeklyPlan}],history:studentState.history.map(w=>({...w,partial:true}))};
+  assert.equal((await student.call('PUT','/api/state',{baseRevision:1,state:changed})).status,200);
+  const roundtrip=(await student.call('GET','/api/state')).data.state;
+  assert.deepEqual(roundtrip.previousWeeks,changed.previousWeeks);
+  assert.equal(roundtrip.history[0].partial,true);
+  assert.equal((await trainer.call('GET','/api/training')).data.students[0].weekly.pending,3);
+
+  const queryPath='/api/training/trainers/'+profe.id+'/questions';
+  const payload={workoutId:studentState.history[0].id,question:'¿Qué ajustamos?'};
+  assert.equal((await stranger.call('POST',queryPath,payload)).status,404);
+  assert.equal((await student.call('POST',queryPath,{...payload,workoutId:'otra'})).status,404);
+  const question=await student.call('POST',queryPath,payload);
+  assert.equal(question.status,201);
+  assert.equal((await stranger.call('GET','/api/training')).data.questions.length,0);
+  const path='/api/training/questions/'+question.data.id+'/reply';
+  assert.equal((await student.call('PUT',path,{reply:'Inválida'})).status,404);
+  assert.equal((await stranger.call('PUT',path,{reply:'Inválida'})).status,404);
+  assert.equal((await trainer.call('PUT',path,{reply:'Revisemos juntos.'})).status,204);
+  const thread=(await student.call('GET','/api/training?inbox=1')).data.questions[0];
+  assert.equal(thread.reply,'Revisemos juntos.');
+  assert.equal(thread.question,payload.question);
+  assert.equal('notes' in thread,false);
+
+  assert.equal((await student.call('DELETE', `/api/training/links/trainer/${profe.id}`, {})).status, 204);
+  assert.equal((await trainer.call('GET','/api/training')).data.questions.length,0);
+  assert.equal((await student.call('GET','/api/training')).data.questions.length,0);
+  assert.equal((await trainer.call('GET', progressPath)).status, 404);
+  assert.equal((await trainer.call('POST', assignmentPath, { kind: 'week' })).status, 404);
+  assert.deepEqual((await student.call('GET', '/api/training')).data.assignments, []);
+  assert.equal((await student.call('GET', '/api/state')).data.state.history.length, 1);
+});
+
 test('deleting the account requires the password and removes every row', async () => {
   const client = new Client();
   const address = email();
   await client.call('POST', '/api/auth/register', { email: address, password: 'una-clave-larga' });
   await client.call('PUT', '/api/state', { baseRevision: 0, state: sampleState() });
+  const [users] = await pool.query('SELECT id FROM users WHERE email = ?', [address]);
+  const userId = (users as { id: number }[])[0].id;
+  const tables = ['sessions', 'routines', 'routine_exercises', 'workouts', 'workout_sets', 'scheduled_workouts', 'weight_records', 'weekly_plan', 'favorite_exercises', 'training_programs'];
+  const countRows = async (table: string) => {
+    const [rows] = await pool.query('SELECT COUNT(*) AS n FROM ?? WHERE user_id = ?', [table, userId]);
+    return Number((rows as { n: number }[])[0].n);
+  };
   assert.equal((await client.call('DELETE', '/api/account', { password: 'otra-cosa-123' })).status, 401);
+  for (const table of tables) assert.ok(await countRows(table) > 0, `${table} conserva los datos antes de borrar`);
   assert.equal((await client.call('DELETE', '/api/account', { password: 'una-clave-larga' })).status, 204);
   const [rows] = await pool.query('SELECT COUNT(*) AS n FROM users WHERE email = ?', [address]);
   assert.equal(Number((rows as { n: number }[])[0].n), 0);
-  const [orphans] = await pool.query('SELECT (SELECT COUNT(*) FROM workouts w LEFT JOIN users u ON u.id = w.user_id WHERE u.id IS NULL) AS n');
-  assert.equal(Number((orphans as { n: number }[])[0].n), 0);
+  for (const table of tables) assert.equal(await countRows(table), 0, `${table} borra los datos de la cuenta`);
 });
 
 test('login attempts are rate limited per email and IP', async () => {
@@ -253,6 +624,21 @@ test('login attempts are rate limited per email and IP', async () => {
   await new Promise((resolve) => limited.close(resolve));
   assert.deepEqual(statuses.slice(0, 10), Array(10).fill(401));
   assert.equal(statuses[10], 429);
+});
+
+test('la instalación restaura las claves foráneas de los IDs exactos con borrado en cascada', async () => {
+  const [references] = await pool.query(`
+    SELECT TABLE_NAME AS child, REFERENCED_TABLE_NAME AS parent, DELETE_RULE AS deleteRule
+    FROM information_schema.REFERENTIAL_CONSTRAINTS
+    WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME IN (?, ?)
+    ORDER BY TABLE_NAME
+  `, ['fk_routine_exercises_routine', 'fk_workout_sets_workout']);
+
+  assert.deepEqual(references, [
+    { child: 'routine_exercises', parent: 'routines', deleteRule: 'CASCADE' },
+    { child: 'workout_sets', parent: 'workouts', deleteRule: 'CASCADE' },
+  ]);
+  assert.deepEqual(await migrate(pool), []);
 });
 
 test('ids that differ only in case, accents or trailing spaces are distinct rows', async () => {

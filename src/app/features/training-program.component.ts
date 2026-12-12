@@ -11,8 +11,9 @@ import { ExerciseThumbComponent } from './exercise-thumb.component';
   selector:'app-training-program',standalone:true,imports:[FormsModule,ExerciseThumbComponent],
   template:`
     <section class="program" aria-labelledby="program-title" [inert]="leaveAsk()">
-      <header><div>@if(editing() || store.program()){<p class="eyebrow">A tu ritmo</p>}<h2 id="program-title">{{ store.program()?.name ?? 'Entrená en secuencia' }}</h2></div>
-        @if (!editing()) { <button type="button" class="btn btn-secondary" id="program-edit" (click)="edit()" [disabled]="!!store.activeWorkout()?.programStep">{{ store.program() ? 'Editar programa' : 'Crear programa' }}</button> }
+      <header>
+        <h2 id="program-title">{{ store.program()?.name ?? 'Entrená en secuencia' }}</h2>
+        @if (!editing() && !store.program()) { <button type="button" class="btn btn-secondary" id="program-edit" (click)="edit()">Crear programa</button> }
       </header>
       @if (editing()) {
         <form (ngSubmit)="save()" novalidate>
@@ -36,12 +37,15 @@ import { ExerciseThumbComponent } from './exercise-thumb.component';
           <div class="actions"><button type="submit" class="btn btn-primary" [disabled]="needsRestart && !restart">{{restart?'Guardar y reiniciar programa':baseline?'Guardar cambios':'Guardar programa'}}</button><button type="button" class="btn btn-secondary" (click)="requestNavigation()">Cancelar</button></div>
         </form>
       } @else if (store.program();as p) {
-        <p class="tabular">{{p.position}} de {{p.routineIds.length}} sesiones completadas{{p.paused?' · En pausa':''}}</p>
+        <p class="program-progress tabular">{{p.position}} de {{p.routineIds.length}} completadas{{p.paused?' · En pausa':''}}</p>
         <div class="meter" role="progressbar" aria-label="Sesiones del programa completadas" [attr.aria-valuenow]="p.position" aria-valuemin="0" [attr.aria-valuemax]="p.routineIds.length"><span [style.width.%]="p.position/p.routineIds.length*100"></span></div>
         @if (store.nextProgramRoutine();as next) {
-          <p>Sesión {{p.position+1}}: <strong>{{next.name}}</strong></p>
-          <p class="program-next-meta"><span class="tabular">≈ {{estimate(next)}} min</span> · {{next.exercises.length}} ejercicios · {{next.level}}</p>
-          <details class="next-session"><summary>Ver ejercicios y cómo hacerlos</summary>
+          <div class="program-next">
+            <p><span class="program-next-meta">Próxima sesión</span> <strong>{{next.name}}</strong></p>
+            <p class="program-next-meta"><span class="tabular">≈ {{estimate(next)}} min</span> · {{next.exercises.length}} ejercicios · {{next.level}}</p>
+          </div>
+          <button type="button" class="btn btn-primary" (click)="begin()" [disabled]="!!store.activeWorkout()">Empezar siguiente sesión</button>
+          <details class="next-session"><summary>Ver ejercicios y técnica</summary>
             <ol class="next-exercises">
               @for(entry of next.exercises;track entry.exerciseId){
                 @if(exercise(entry.exerciseId);as item){
@@ -53,13 +57,19 @@ import { ExerciseThumbComponent } from './exercise-thumb.component';
               }
             </ol>
           </details>
-          <button type="button" class="btn btn-primary" (click)="begin()" [disabled]="!!store.activeWorkout()">Empezar siguiente sesión</button>
         } @else if(p.position===p.routineIds.length){<p>Completaste el programa. Podés editarlo para empezar otro recorrido.</p>}
-        <div class="actions"><button type="button" class="btn btn-secondary" (click)="store.pauseProgram(!p.paused)">{{p.paused?'Retomar programa':'Pausar programa'}}</button><button type="button" class="btn btn-secondary" (click)="removing=true" [disabled]="!!store.activeWorkout()?.programStep">Quitar programa</button></div>
-        @if(removing){<div role="group" aria-label="Confirmar quitar programa"><p>Se quita la secuencia y su avance. Tus rutinas y entrenamientos quedan guardados.</p><button type="button" class="btn btn-secondary" (click)="clear()">Confirmar quitar programa</button><button type="button" class="btn btn-secondary" (click)="removing=false">Conservar programa</button></div>}
-        <details><summary>Ver la secuencia completa</summary><ol>@for(id of p.routineIds;track $index){<li [attr.aria-current]="$index===p.position?'step':null">{{routineName(id)}}{{ $index < p.position ? ' · Completada' : '' }}</li>}</ol></details>
+        <details class="program-management">
+          <summary id="program-management">Gestionar programa</summary>
+          <div class="actions">
+            <button type="button" class="btn btn-secondary" id="program-edit" (click)="edit()" [disabled]="!!store.activeWorkout()?.programStep">Editar programa</button>
+            <button type="button" class="btn btn-secondary" (click)="store.pauseProgram(!p.paused)">{{p.paused?'Retomar programa':'Pausar programa'}}</button>
+            <button type="button" class="btn btn-secondary" (click)="removing=true" [disabled]="!!store.activeWorkout()?.programStep">Quitar programa</button>
+          </div>
+          @if(removing){<div role="group" aria-label="Confirmar quitar programa"><p>Se quita la secuencia y su avance. Tus rutinas y entrenamientos quedan guardados.</p><button type="button" class="btn btn-secondary" (click)="clear()">Confirmar quitar programa</button><button type="button" class="btn btn-secondary" (click)="removing=false">Conservar programa</button></div>}
+          <details><summary>Ver la secuencia completa</summary><ol>@for(id of p.routineIds;track $index){<li [attr.aria-current]="$index===p.position?'step':null">{{routineName(id)}}{{ $index < p.position ? ' · Completada' : '' }}</li>}</ol></details>
+          <p class="program-help">El programa avanza cuando guardás una sesión iniciada desde acá con al menos una serie completada.</p>
+        </details>
       } @else {<p>Elegí el orden de tus rutinas y retomá desde la próxima sesión.</p>}
-      @if(editing() || store.program()){<p class="program-help">El programa avanza solo al guardar una sesión iniciada desde acá con al menos una serie completada. Descartarla o entrenar por fuera conserva el orden. El calendario y la semana tipo se mantienen.</p>}
       @if(error){<p role="alert">{{error}}</p>@if(editing()){<button type="button" class="btn btn-secondary" (click)="edit()">Cargar versión actual</button>}}
     </section>
     @if(leaveAsk()){
@@ -72,6 +82,7 @@ import { ExerciseThumbComponent } from './exercise-thumb.component';
   `,
   styles:`
     :host{display:block;margin:0 0 32px}.program{border-block:1px solid var(--line);padding:24px 0}.program header{display:flex;align-items:center;justify-content:space-between;gap:16px}.program h2{margin:4px 0;font-size:22px;font-weight:700;overflow-wrap:anywhere}.program p{max-width:70ch;line-height:1.6;margin:12px 0}.program .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.program-help{font-size:13px;color:var(--ink-2)}.program .meter{max-width:480px}.program details{margin-top:20px}.program summary{cursor:pointer;min-height:44px;display:list-item;align-content:center;margin-left:18px}.program label{display:grid;gap:8px}.program input,.program select{min-height:44px;font:inherit;border:1px solid var(--line);border-radius:var(--radius-field);padding:10px;background:var(--surface);color:var(--ink);max-width:100%;width:100%}.program .restart-choice{display:flex;align-items:center;gap:10px;min-height:44px;margin-block:16px}.program .restart-choice input{width:20px;min-height:20px;flex-shrink:0}.program form{margin-top:20px}.program form>label{max-width:480px}.program ol{padding-left:24px}.program li{padding:10px 0}.program li[aria-current=step]{font-weight:700}.program-step{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--line)}.program-step label{flex:1;min-width:200px}.program .text-button{min-height:44px}.program .next-session{margin:12px 0 18px;max-width:640px}.program .next-exercises{list-style:none;padding:0;margin:0}.program .next-exercises li{padding:0;border-bottom:1px solid var(--line)}.next-exercise{display:flex;gap:14px;align-items:center;width:100%;min-height:76px;padding:12px 8px;border:0;background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}.next-exercise:hover{background:var(--bg-tint)}.next-exercise-label{display:grid;gap:5px;min-width:0}.next-exercise-label strong{font-size:15px}.next-exercise-label>span{font-size:13px;color:var(--ink-2)}.next-exercise-label small{font-size:13px;text-decoration:underline;text-underline-offset:3px}.program button:disabled{opacity:.5;cursor:default}@media(max-width:600px){.program header{align-items:flex-start;flex-direction:column}.program-step label{flex-basis:100%}.program ol{padding-left:0;list-style-position:inside}}
+    :host{margin:0}.program{padding:12px 0}.program h2{font-size:19px}.program .program-progress,.program .program-next-meta{font-size:13px;color:var(--ink-2)}.program .program-progress{margin:4px 0 8px}.program .program-next{margin:10px 0}.program .program-next p{margin:0}.program .program-next strong{overflow-wrap:anywhere}.program .program-management,.program .next-session{margin:0}.program .next-session + .program-management{border-top:1px solid var(--line)}.program .program-management > summary,.program .next-session > summary{margin-left:0}.program .program-management .actions{margin-top:4px}
   `
 })
 export class TrainingProgramComponent implements OnDestroy {
@@ -88,17 +99,18 @@ export class TrainingProgramComponent implements OnDestroy {
   get needsRestart(){return !!this.baseline && !canPreserveProgramProgress(this.baseline,this.ids);}
   edit(){const p=this.store.program();this.baseline=p?{...p,routineIds:[...p.routineIds]}:null;this.name=p?.name??'Mi programa';this.ids=p?[...p.routineIds]:[this.store.routines()[0].id];this.restart=false;this.initial=this.formState();this.editing.set(true);this.error='';this.removing=false;this.watchBack();setTimeout(()=>document.querySelector<HTMLInputElement>('input[name=programName]')?.focus());}
   move(i:number,d:number){[this.ids[i],this.ids[i+d]]=[this.ids[i+d],this.ids[i]];}
-  save(){if(this.store.saveProgram(this.name,this.ids,{baseline:this.baseline,restart:this.restart})){this.error='';this.finishEditing(()=>document.getElementById('program-edit')?.focus());}else this.error=this.store.actionError()??'No se pudo guardar el programa.';}
+  save(){if(this.store.saveProgram(this.name,this.ids,{baseline:this.baseline,restart:this.restart})){this.error='';this.finishEditing(()=>this.focusManagement());}else this.error=this.store.actionError()??'No se pudo guardar el programa.';}
   begin(){if(this.store.startProgramWorkout())this.started.emit();else this.error=this.store.actionError()??'No se pudo empezar.';}
   clear(){if(this.store.clearProgram())this.removing=false;else this.error=this.store.actionError()??'No se pudo quitar.';}
   routineName(id:string){return this.store.routines().find(r=>r.id===id)?.name??id;}
-  requestNavigation(then:()=>void=()=>document.getElementById('program-edit')?.focus()){
+  private focusManagement(){setTimeout(()=>(document.getElementById('program-management')??document.getElementById('program-edit'))?.focus());}
+  requestNavigation(then:()=>void=()=>this.focusManagement()){
     this.pendingNavigation=then;
     if(!this.dirty){this.finishEditing(then);return;}
     this.leaveFocus=document.activeElement as HTMLElement|null;this.leaveAsk.set(true);setTimeout(()=>document.getElementById('program-stay')?.focus());
   }
   stay(){this.pendingNavigation=null;this.leaveAsk.set(false);setTimeout(()=>this.leaveFocus?.isConnected&&this.leaveFocus.focus());}
-  confirmLeave(){this.finishEditing(this.pendingNavigation??(()=>document.getElementById('program-edit')?.focus()));}
+  confirmLeave(){this.finishEditing(this.pendingNavigation??(()=>this.focusManagement()));}
   private finishEditing(then:()=>void){this.editing.set(false);this.leaveAsk.set(false);this.pendingNavigation=null;const layer=this.layer;this.layer=null;void (layer?layer.close():Promise.resolve()).then(then);}
   private watchBack(){this.layer??=this.back.open(()=>{this.layer=null;if(this.leaveAsk()){this.stay();this.watchBack();}else if(this.dirty){this.requestNavigation();this.watchBack();}else this.editing.set(false);});}
   @HostListener('window:beforeunload',['$event']) beforeUnload(event:BeforeUnloadEvent){if(this.dirty){event.preventDefault();event.returnValue='';}}

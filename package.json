@@ -8,6 +8,7 @@
     "start": "ng serve --host 127.0.0.1 --port 4200",
     "build": "ng build",
     "preview": "node scripts/preview.mjs",
+    "preview:qa": "node --import tsx scripts/preview.mjs --qa",
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {

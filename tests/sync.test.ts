@@ -3,7 +3,7 @@ import test from 'node:test';
 import '@angular/compiler';
 import { SyncService } from '../src/app/core/sync.service';
 import { WorkoutStore } from '../src/app/core/workout-store';
-import { buildWorkout, completeWorkout, createInitialState, STORAGE_KEY, type FitAppState } from '../src/app/core/workout-utils';
+import { buildWorkout, completeWorkout, createInitialState, STATE_VERSION, STORAGE_KEY, type FitAppState } from '../src/app/core/workout-utils';
 
 /** In-memory stand-in for the API: same contract as api/src/app.ts. */
 class FakeServer {
@@ -101,7 +101,9 @@ test('registering on a device with data uploads it to the empty account', () => 
   assert.equal(sync.status(), 'synced');
   assert.equal(server.revision, 1);
   assert.equal(server.state!.profile.name, 'Local');
-  assert.deepEqual(store.syncMeta(), { email: 'a@b.co', revision: 1, dirty: false, signedIn: true });
+  const { lastSyncedAt, ...meta } = store.syncMeta()!;
+  assert.ok(lastSyncedAt && Number.isFinite(Date.parse(lastSyncedAt)));
+  assert.deepEqual(meta, { email: 'a@b.co', revision: 1, dirty: false, signedIn: true });
 }));
 
 test('data and sync metadata are stored in one localStorage entry', () => withStorage(async (storage) => {
@@ -110,7 +112,8 @@ test('data and sync metadata are stored in one localStorage entry', () => withSt
   const sync = new SyncService(store, server.fetch);
   await sync.register('a@b.co', 'una-clave-larga');
   const stored = JSON.parse(storage.getItem(STORAGE_KEY)!);
-  assert.deepEqual(stored.sync, { email: 'a@b.co', revision: 1, dirty: false, signedIn: true });
+  assert.deepEqual(stored.sync, store.syncMeta());
+  assert.equal(new WorkoutStore().syncMeta()?.lastSyncedAt, stored.sync.lastSyncedAt);
   assert.equal(JSON.parse(store.exportJson()).sync, undefined, 'backups never include account data');
   assert.equal(storage.length, 1);
 }));
@@ -172,7 +175,7 @@ test('the same data with its keys written in another order is not a conflict (re
 
 test('an account with data from a newer app version is neither offered as a choice nor overwritten (review of v4)', () => withStorage(async () => {
   const server = new FakeServer();
-  server.state = { ...accountState(), version: 8 } as unknown as FitAppState;
+  server.state = { ...accountState(), version: STATE_VERSION + 1 } as unknown as FitAppState;
   server.revision = 3;
   const store = new WorkoutStore();
   store.updateProfile({ name: 'Local' });
@@ -339,6 +342,22 @@ test('signing out offline with pending changes is refused and erases nothing', (
   assert.equal(await sync.logout(), false);
   assert.equal(store.history().length, 1);
   assert.ok(sync.error());
+}));
+
+test('an offline logout leaves a clean account signed in until the server can revoke it', () => withStorage(async () => {
+  const server = new FakeServer();
+  const store = new WorkoutStore();
+  const sync = new SyncService(store, server.fetch);
+  assert.equal(await sync.register('a@b.co', 'una-clave-larga'), true);
+  assert.equal(store.syncMeta()?.dirty, false);
+  server.offline = true;
+  assert.equal(await sync.logout(), false);
+  assert.equal(sync.account(), 'a@b.co');
+  server.offline = false;
+  await sync.syncNow();
+  assert.equal(sync.status(), 'synced');
+  assert.equal(await sync.logout(), true);
+  assert.equal(sync.account(), null);
 }));
 
 test('after an expired session, signing in to the same account resumes without a conflict (review #8)', () => withStorage(async () => {

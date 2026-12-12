@@ -1,27 +1,27 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import type { Pool } from 'mysql2/promise';
-import { defaultProfile } from '../../src/app/core/seed.ts';
 import {
   createSession, destroySession, dummyPasswordHash, hashPassword, rateLimit, requireAuth,
   verifyPassword, type AuthedRequest,
 } from './auth.ts';
 import { config } from './config.ts';
 import { loadState, saveState } from './state-repo.ts';
-import { coachConfig, coachEnabled, generateCoachRoutine, hasClinicalRequest, parseCoachRequest, type CoachConfig } from './ai-coach.ts';
+import { answerProgressQuestion, coachConfig, coachEnabled, generateCoachRoutine, hasClinicalRequest, parseCoachRequest, parseProgressQuestion, type CoachConfig } from './ai-coach.ts';
 import { loadCoachUsage, reserveCoachUsage } from './coach-usage.ts';
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import { passwordResetDelivery, resetPassword, sendPasswordReset, type PasswordResetDelivery } from './password-reset.ts';
+import { createAccount, duplicateAccount, normalizedEmail } from './accounts.ts';
+import { googleAuthRoutes, googleOAuth, type GoogleOAuth } from './google-auth.ts';
+import { MIN_PASSWORD_LENGTH } from '../../src/app/core/account-password.ts';
+import { trainingTeamRoutes } from './training-team.ts';
 
 function body(req: Request): Record<string, unknown> {
   return req.body !== null && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as Record<string, unknown> : {};
 }
 
 function credentials(req: Request): { email: string; password: string } | null {
-  const { email, password } = body(req);
-  if (typeof email !== 'string' || typeof password !== 'string') return null;
-  const normalized = email.trim().toLowerCase();
-  if (normalized.length > 254 || !EMAIL.test(normalized) || password.length > 200) return null;
-  return { email: normalized, password };
+  const { email: value, password } = body(req);
+  const email = normalizedEmail(value);
+  return email && typeof password === 'string' && password.length <= 200 ? { email, password } : null;
 }
 
 /** Express 5 forwards rejected promises to the error handler; this keeps handlers typed. */
@@ -30,6 +30,8 @@ const handle = (fn: (req: AuthedRequest, res: Response) => Promise<void>) => (re
 export interface AppOptions {
   coach?: CoachConfig;
   coachFetch?: typeof fetch;
+  resetDelivery?: PasswordResetDelivery;
+  google?: GoogleOAuth | null;
   /** Multiplies every rate limit; tests that create many accounts raise it. */
   limitScale?: number;
 }
@@ -61,15 +63,37 @@ export function createApp(pool: Pool, options: AppOptions = {}) {
   const loginLimit = rateLimit(10 * scale, 15 * 60_000, (req) => `${byIp(req)}|${credentials(req)?.email ?? 'invalid'}`);
   const loginIpLimit = rateLimit(50 * scale, 15 * 60_000, byIp);
   const registerLimit = rateLimit(5 * scale, 60 * 60_000, byIp);
+  const recoveryLimit = rateLimit(10 * scale, 30 * 60_000, byIp);
+  const recoveryEmailLimit = rateLimit(3 * scale, 30 * 60_000, req => normalizedEmail(body(req)['email']) ?? byIp(req));
+  const resetLimit = rateLimit(20 * scale, 30 * 60_000, byIp);
   // A real session pushes at most every 1.5 s of inactivity; this only stops loops.
   const stateLimit = rateLimit(120 * scale, 10 * 60_000, byUser);
   const accountLimit = rateLimit(5 * scale, 15 * 60_000, byUser);
   const coachLimit = rateLimit(20 * scale, 60 * 60_000, byUser);
   const ai = options.coach ?? coachConfig();
+  const delivery = options.resetDelivery ?? passwordResetDelivery();
+  app.use('/api/auth/google', googleAuthRoutes(pool, options.google === undefined ? googleOAuth() : options.google, scale));
+  app.use('/api/training', trainingTeamRoutes(pool, scale));
 
   app.get('/api/coach/status', (req,res) => {
     res.json({enabled:coachEnabled(ai,String(req.query['brand']??'')),requiresAccount:true});
   });
+  app.get('/api/coach/progress', (req, res) => {
+    res.json({ enabled: coachEnabled(ai, String(req.query['brand'] ?? '')) });
+  });
+  app.post('/api/coach/progress', auth, coachLimit, handle(async (req, res) => {
+    const input = parseProgressQuestion(req.body);
+    if (!input) { res.status(400).json({ error: 'Escribí una consulta de entre 3 y 1.000 caracteres.' }); return; }
+    if (!coachEnabled(ai, input.brand)) { res.status(503).json({ error: 'Las respuestas abiertas con IA están desactivadas.' }); return; }
+    if (hasClinicalRequest(input.prompt)) { res.status(422).json({ error: 'Para consultar por dolor o lesiones, hablá con un profesional de salud.' }); return; }
+    const reserved = await reserveCoachUsage(pool, req.userId!, ai.monthlyLimit);
+    if (reserved !== 'ok') {
+      res.status(429).json({ error: reserved === 'daily' ? 'Alcanzaste el límite de consultas con IA de hoy.' : 'Se alcanzó el cupo mensual de IA.' });
+      return;
+    }
+    try { res.json({ answer: await answerProgressQuestion(input, ai, options.coachFetch) }); }
+    catch { res.status(502).json({ error: 'La IA no pudo responder. Probá de nuevo en un momento.' }); }
+  }));
   app.get('/api/coach/usage',auth,handle(async(req,res)=>{
     const brand=String(req.query['brand']??'');
     if(!coachEnabled(ai,brand)){res.json({enabled:false});return;}
@@ -97,17 +121,16 @@ export function createApp(pool: Pool, options: AppOptions = {}) {
   app.post('/api/auth/register', registerLimit, handle(async (req, res) => {
     const input = credentials(req);
     if (!input) { res.status(400).json({ error: 'Ingresá un email válido y una contraseña.' }); return; }
-    if (input.password.length < 10) { res.status(400).json({ error: 'Usá una contraseña de al menos 10 caracteres.' }); return; }
+    if (input.password.length < MIN_PASSWORD_LENGTH) {
+      res.status(400).json({ error: `Usá una contraseña de al menos ${MIN_PASSWORD_LENGTH} caracteres.` }); return;
+    }
     const hash = await hashPassword(input.password);
-    const profile = defaultProfile;
     try {
-      const [result] = await pool.query('INSERT INTO users (email, password_hash, name, goal, level, weekly_goal, weight) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [input.email, hash, profile.name, profile.goal, profile.level, profile.weeklyGoal, profile.weight]);
-      const userId = Number((result as { insertId: number }).insertId);
+      const userId = await createAccount(pool, input.email, hash);
       await createSession(pool, res, userId);
       res.status(201).json({ email: input.email, revision: 0 });
     } catch (error) {
-      if ((error as { code?: string }).code === 'ER_DUP_ENTRY') { res.status(409).json({ error: 'Ya existe una cuenta con ese email. Ingresá con tu contraseña.' }); return; }
+      if (duplicateAccount(error)) { res.status(409).json({ error: 'Ya existe una cuenta con ese email. Usá el método con el que la creaste.' }); return; }
       throw error;
     }
   }));
@@ -116,11 +139,37 @@ export function createApp(pool: Pool, options: AppOptions = {}) {
     const input = credentials(req);
     if (!input) { res.status(400).json({ error: 'Ingresá tu email y tu contraseña.' }); return; }
     const [rows] = await pool.query('SELECT id, email, password_hash, revision FROM users WHERE email = ?', [input.email]);
-    const user = (rows as { id: number; email: string; password_hash: string; revision: number }[])[0];
+    const user = (rows as { id: number; email: string; password_hash: string | null; revision: number }[])[0];
     const valid = await verifyPassword(input.password, user?.password_hash ?? dummyPasswordHash);
-    if (!user || !valid) { res.status(401).json({ error: 'El email o la contraseña no coinciden.' }); return; }
-    await createSession(pool, res, Number(user.id));
+    if (!user?.password_hash || !valid || !await createSession(pool, res, Number(user.id), user.password_hash)) {
+      res.status(401).json({ error: 'El email o la contraseña no coinciden.' }); return;
+    }
     res.json({ email: user.email, revision: Number(user.revision) });
+  }));
+
+  app.post('/api/auth/recovery', recoveryLimit, recoveryEmailLimit, (req, res) => {
+    const email = normalizedEmail(body(req)['email']);
+    if (!email) { res.status(400).json({ error: 'Ingresá un email válido.' }); return; }
+    const origin = req.get('Origin') ?? '';
+    if (!delivery?.origins.has(origin)) {
+      res.status(503).json({ error: 'La recuperación por email no está disponible en esta dirección.' }); return;
+    }
+    res.status(202).end();
+    // Reply before checking for the account or contacting the provider.
+    void sendPasswordReset(pool, delivery, email, origin).catch(() => {
+      console.error('Falló el envío de un enlace de recuperación.');
+    });
+  });
+
+  app.post('/api/auth/reset', resetLimit, handle(async (req, res) => {
+    const { token, password } = body(req);
+    if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH || password.length > 200) {
+      res.status(400).json({ error: `Usá una contraseña de entre ${MIN_PASSWORD_LENGTH} y 200 caracteres.` }); return;
+    }
+    if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token) || !await resetPassword(pool, token, password)) {
+      res.status(422).json({ error: 'El enlace venció o ya se usó. Pedí uno nuevo.' }); return;
+    }
+    res.status(204).end();
   }));
 
   app.post('/api/auth/logout', handle(async (req, res) => {
@@ -154,8 +203,8 @@ export function createApp(pool: Pool, options: AppOptions = {}) {
   app.delete('/api/account', auth, accountLimit, handle(async (req, res) => {
     const { password } = body(req);
     const [rows] = await pool.query('SELECT password_hash FROM users WHERE id = ?', [req.userId]);
-    const user = (rows as { password_hash: string }[])[0];
-    if (typeof password !== 'string' || !(await verifyPassword(password, user.password_hash))) {
+    const user = (rows as { password_hash: string | null }[])[0];
+    if (!user?.password_hash || typeof password !== 'string' || password.length > 200 || !(await verifyPassword(password, user.password_hash))) {
       res.status(401).json({ error: 'La contraseña no coincide.' });
       return;
     }
