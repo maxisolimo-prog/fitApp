@@ -8,7 +8,7 @@ import { createApp } from '../src/app.ts';
 import { dbConfig } from '../src/config.ts';
 import { createPool } from '../src/db.ts';
 import { migrate } from '../src/migrate.ts';
-import {loadCoachUsage,reserveCoachUsage} from '../src/coach-usage.ts';
+import {coachPeriods,loadCoachUsage,reserveCoachUsage} from '../src/coach-usage.ts';
 import type {CoachUsage} from '../../src/app/core/coach-usage.ts';
 import { buildWorkout, completeWorkout, createInitialState, FREE_WORKOUT_ROUTINE_ID, workoutTimedSeconds, workoutVolume } from '../../src/app/core/workout-utils.ts';
 import { createQaState } from '../../scripts/qa-state.ts';
@@ -127,6 +127,100 @@ function sampleState() {
   state.activeWorkout.sets.push({ exerciseId: 'stair-climber', exerciseName: 'Escaladora', setNumber: 1, reps: 0, weight: 0, completed: false, durationSeconds: 600 });
   return state;
 }
+
+// Run on the freshly migrated database so we can verify exact totals, including empty cohorts.
+test('FitBox B-62 through B-73: reporting windows, directory segments, presence and shared AI quota', async t => {
+  const password = 'qa-indicadores';
+  const ids: number[] = [];
+  t.after(async () => {
+    if (ids.length) await pool.query('DELETE FROM users WHERE id IN (?)',[ids]);
+  });
+  async function register() {
+    const client = new Client(), address = email();
+    assert.equal((await client.call('POST','/api/auth/register',{email:address,password})).status,201);
+    const [rows] = await pool.query('SELECT id FROM users WHERE email=?',[address]);
+    const id = (rows as {id:number}[])[0].id;
+    ids.push(id);
+    return {client,id,address};
+  }
+  const owner = await register();
+  await pool.execute('INSERT INTO superadmins(user_id) VALUES (?)',[owner.id]);
+  assert.equal((await owner.client.call('POST','/api/admin/unlock',{password})).status,204);
+  async function overview(filter='all', q='') {
+    const result = await owner.client.call('POST','/api/admin/overview',{filter,q});
+    assert.equal(result.status,200);
+    return result.data;
+  }
+  assert.ok(Object.values((await overview()).metrics).every(n => n===0));
+  const a = await register(), b = await register(), c = await register(), d = await register();
+  const midnight = Date.parse(new Date(Date.now()-3*3600000).toISOString().slice(0,10)+'T03:00:00Z');
+  const ago = (days:number, offset=0) => new Date(midnight-days*86400000+offset);
+  await pool.query('UPDATE users SET created_at=IF(id IN (?,?),?,?) WHERE id IN (?)',
+    [b.id,d.id,ago(6),ago(6,-1),[a.id,b.id,c.id,d.id]]);
+  await pool.execute("UPDATE users SET name='Luciana' WHERE id=?",[a.id]);
+  await pool.query('INSERT INTO training_links(trainer_id,student_id,created_at) VALUES (?,?,UTC_TIMESTAMP(3)),(?,?,UTC_TIMESTAMP(3))',
+    [a.id,b.id,b.id,c.id]);
+  let position = 0;
+  async function workout(id:number, end:Date|null, partial=false) {
+    position++;
+    await pool.execute(`INSERT INTO workouts(user_id,id,position,is_active,routine_id,routine_name,started_at,finished_at,is_partial)
+      VALUES (?,?,?,?,'fixture','Demo',?,?,?)`,[id,'demo-'+position,position,end===null,new Date((end?.getTime()??midnight)-60000),end,partial]);
+  }
+  await workout(a.id,ago(6,-1));
+  await workout(a.id,ago(6),true);
+  await workout(a.id,ago(5));
+  await workout(b.id,ago(2,1000));
+  await workout(b.id,ago(2,2000));
+  await workout(c.id,ago(13));
+  await workout(d.id,null);
+  await workout(d.id,ago(-1));
+  await a.client.call('POST','/api/presence',{training:true});
+  assert.equal((await overview()).metrics.training,1);
+  await a.client.call('POST','/api/presence',{training:false});
+  assert.equal((await overview()).metrics.training,0);
+  await b.client.call('POST','/api/presence',{training:true});
+  const second = new Client();
+  await second.call('POST','/api/auth/login',{email:b.address,password});
+  await second.call('POST','/api/presence',{training:false});
+  await c.client.call('POST','/api/presence',{training:true});
+  await c.client.call('POST','/api/auth/logout',{});
+  await pool.execute('INSERT INTO user_activity(user_id,seen_at) VALUES (?,?)',[d.id,ago(0,-1)]);
+  const totals = {total:4,trained:2,workouts:4,previous:2,repeated:1,regular:1,activated:3,
+    inactive:1,newUsers:2,online:2,training:1,today:3,coaches:2,students:2};
+  const segments = {all:[a,b,c,d],trained:[a,b],previous:[a,c],repeated:[a],regular:[a],activated:[a,b,c],
+    inactive:[c],never:[d],new:[b,d],online:[a,b],training:[b],today:[a,b,c],coaches:[a,b],students:[b,c]};
+  for (const [filter,expected] of Object.entries(segments)) {
+    const result = await overview(filter);
+    assert.deepEqual(result.metrics,totals,filter);
+    assert.equal(result.count,expected.length,filter);
+    assert.deepEqual(result.users.map((u:{id:number})=>u.id).sort(),expected.map(x=>x.id).sort(),filter);
+  }
+  for (const q of ['luciana',a.address,'#'+a.id]) {
+    const result = await overview('all',q);
+    assert.equal(result.count,1);
+    assert.equal(result.users[0].id,a.id);
+    assert.equal(result.users[0].sessions,3);
+    assert.equal(result.users[0].last,ago(5).toISOString());
+  }
+  const coach = {apiKey:'test',model:'test',endpoint:'https://example.invalid/ai',monthlyLimit:10,brands:['fitapp']};
+  const app = createApp(pool,{coach}).listen(0,'127.0.0.1');
+  t.after(async () => { await new Promise<void>(resolve=>app.close(()=>resolve())); });
+  await new Promise(resolve=>app.once('listening',resolve));
+  async function quota() {
+    const response = await fetch('http://127.0.0.1:'+(app.address() as AddressInfo).port+'/api/admin/overview',
+      {method:'POST',headers:{Cookie:owner.client.cookie,'Content-Type':'application/json'},body:'{}'});
+    assert.equal(response.status,200);
+    return (await response.json() as {monthly:unknown}).monthly;
+  }
+  const period = coachPeriods();
+  await pool.execute('INSERT INTO ai_monthly_usage(month,requests) VALUES (?,3)',[period.month]);
+  t.after(async () => { await pool.execute('DELETE FROM ai_monthly_usage WHERE month=?',[period.month]); });
+  assert.deepEqual(await quota(),{used:3,limit:10,remaining:7,resetsAt:period.monthlyReset});
+  coach.monthlyLimit=2;
+  assert.deepEqual(await quota(),{used:3,limit:2,remaining:0,resetsAt:period.monthlyReset});
+  coach.brands=[];
+  assert.equal(await quota(),null);
+});
 
 test('register, session cookie, me and logout', async () => {
   const client = new Client();

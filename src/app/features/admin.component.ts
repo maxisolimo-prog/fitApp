@@ -7,7 +7,7 @@ interface DirectoryEntry {
 }
 interface Overview {
   updated:string; count:number; page:number; users:DirectoryEntry[];
-  monthly:{limit:number;remaining:number}|null;
+  monthly:{used:number;limit:number;remaining:number;resetsAt:string}|null;
   metrics:{total:number;online:number;today:number;training:number;newUsers:number;
     trained:number;previous:number;repeated:number;regular:number;activated:number;
     workouts:number;coaches:number;students:number;inactive:number};
@@ -27,7 +27,8 @@ export class AdminComponent implements OnDestroy {
   readonly filters = [
     ['all','Todas las cuentas'],['online','En línea'],['training','Entrenando ahora'],
     ['today','Activos hoy'],['new','Altas en 7 días'],['trained','Entrenaron en 7 días'],
-    ['activated','Con entrenamientos'],['repeated','Volvieron esta semana'],['regular','Dos días o más'],
+    ['previous','Entrenaron en los 7 días previos'],['activated','Con entrenamientos'],
+    ['repeated','Entrenaron en ambos períodos'],['regular','Dos días o más'],
     ['never','Sin primer entrenamiento'],['inactive','Sin entrenar en 7 días, con historial'],
     ['coaches','Profesores vinculados'],['students','Alumnos vinculados']
   ];

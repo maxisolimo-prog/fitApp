@@ -16,7 +16,7 @@ Se incluyen entrenamientos guardados parciales y los importados según fecha de 
 
 La app visible informa presencia al abrirse y cada 30 segundos. El panel muestra una cuenta en línea si registra una señal durante los últimos 90 segundos con sesión válida. Entrenando es una aproximación por ejercicio en pantalla con interacción reciente o descanso en curso. Los dispositivos de una misma cuenta se consolidan. Activos hoy usa la última señal desde medianoche, incluso si la persona después cerró sesión. La medición empieza al instalar esta versión. Clientes viejos, invitados y uso sin conexión no generan señal.
 
-El indicador de IA informa la configuración y el saldo mensual compartido cuando está habilitada. No ejecuta consultas de prueba contra el proveedor.
+El indicador de IA informa el estado del servicio, la cantidad de solicitudes consumidas, el límite, el saldo y la renovación del cupo mensual compartido. Lee el contador de reservas, incluidas las que fallaron tras iniciar la consulta. Abrir el panel no consume cupo.
 
 ## Acceso
 

@@ -3,7 +3,7 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { rateLimit, readCookie, requireAuth, SESSION_COOKIE, tokenHash, verifyPassword, type AuthedRequest } from './auth.ts';
 import { fromSqlDateTime, transaction } from './db.ts';
 import { coachEnabled, type CoachConfig } from './ai-coach.ts';
-import { loadCoachUsage } from './coach-usage.ts';
+import { coachPeriods } from './coach-usage.ts';
 
 const sessionKey = (req: Request) => tokenHash(readCookie(req, SESSION_COOKIE)!);
 const byUser = (req: Request) => String((req as AuthedRequest).userId);
@@ -27,7 +27,7 @@ const report = `WITH boundaries AS (
     COALESCE(w.sessions_count,0) AS sessions_count, COALESCE(w.week_count,0) AS week_count,
     COALESCE(w.prev_count,0) AS prev_count, COALESCE(w.days_count,0) AS days_count,
     l.user_id IS NOT NULL AS online, COALESCE(l.training,0) AS training,
-    IF(a.seen_at >= today,1,0) AS seen_today, u.created_at >= today - INTERVAL 6 DAY AS recent,
+    IF(a.seen_at BETWEEN today AND stamp,1,0) AS seen_today, u.created_at BETWEEN today - INTERVAL 6 DAY AND stamp AS recent,
     (SELECT COUNT(*) FROM training_links WHERE trainer_id = u.id) AS students,
     EXISTS(SELECT 1 FROM training_links WHERE student_id = u.id) AS learner
   FROM users u CROSS JOIN boundaries LEFT JOIN user_activity a ON a.user_id=u.id
@@ -37,7 +37,7 @@ const report = `WITH boundaries AS (
 
 const conditions = new Map([
   ['all','1'], ['online','online=1'], ['training','training=1'], ['today','seen_today=1'],
-  ['new','recent=1'], ['trained','week_count>0'], ['repeated','week_count>0 AND prev_count>0'],
+  ['new','recent=1'], ['trained','week_count>0'], ['previous','prev_count>0'], ['repeated','week_count>0 AND prev_count>0'],
   ['regular','days_count>=2'], ['never','sessions_count=0'], ['inactive','sessions_count>0 AND week_count=0'],
   ['coaches','students>0'], ['students','learner=1'], ['activated','sessions_count>0']
 ]);
@@ -48,7 +48,7 @@ export function activityRoutes(pool: Pool, ai: CoachConfig, scale: number) {
   router.post('/presence', auth, rateLimit(60*scale, 60_000, byUser), async (req: AuthedRequest, res) => {
     const id = req.userId!;
     await pool.execute(`UPDATE sessions SET seen_at=UTC_TIMESTAMP(3),
-      training_at=IF(?,UTC_TIMESTAMP(3),training_at)
+      training_at=IF(?,UTC_TIMESTAMP(3),NULL)
       WHERE token_hash=? AND user_id=? AND expires_at>UTC_TIMESTAMP(3)`,
       [req.body?.training === true, sessionKey(req), id]);
     await pool.execute(`INSERT INTO user_activity(user_id,seen_at) VALUES (?,UTC_TIMESTAMP(3))
@@ -117,8 +117,13 @@ export function activityRoutes(pool: Pool, ai: CoachConfig, scale: number) {
         students:Number(r['students']),sessions:Number(r['sessions_count']),week:Number(r['week_count'])
       }))};
     });
-    const enabled = coachEnabled(ai,'fitapp');
-    const monthly = enabled ? (await loadCoachUsage(pool,req.userId!,ai.monthlyLimit)).monthly : null;
+    let monthly = null;
+    if (coachEnabled(ai,'fitapp')) {
+      const period = coachPeriods();
+      const [usage] = await pool.execute<RowDataPacket[]>('SELECT requests FROM ai_monthly_usage WHERE month=?',[period.month]);
+      const used = Number(usage[0]?.['requests'] ?? 0);
+      monthly = {used,limit:ai.monthlyLimit,remaining:Math.max(0,ai.monthlyLimit-used),resetsAt:period.monthlyReset};
+    }
     res.json({...data,monthly,updated:new Date().toISOString()});
   });
   return router;

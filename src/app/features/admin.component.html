@@ -22,7 +22,8 @@
       <button class="hero-metric" (click)="select('trained',true)">
         <span>Entrenaron en los últimos 7 días</span>
         <strong>{{m.trained}}</strong>
-        <span>{{m.workouts}} {{m.workouts===1?'sesión guardada':'sesiones guardadas'}} · {{m.previous}} {{m.previous===1?'persona':'personas'}} en los 7 días previos</span>
+        <span>{{m.workouts}} {{m.workouts===1?'sesión guardada':'sesiones guardadas'}}</span>
+        <span>{{m.trained===m.previous?'Sin cambios':(m.trained>m.previous?'+':'')+(m.trained-m.previous)}} frente a los 7 días previos ({{m.previous}})</span>
       </button>
       <div class="tiles">
         <button (click)="select('online',true)">En línea<strong>{{m.online}}</strong></button>
@@ -35,8 +36,8 @@
     <div class="tiles engagement">
       <button (click)="select('new',true)">Altas en 7 días<strong>{{m.newUsers}}</strong><small>Cuentas nuevas</small></button>
       <button (click)="select('activated',true)">Primer entrenamiento<strong>{{ratio(m.activated,m.total)}}</strong><small>{{m.activated}} de {{m.total}} ya entrenaron</small></button>
-      <button (click)="select('repeated',true)">Retención semanal<strong>{{ratio(m.repeated,m.previous)}}</strong><small>Volvieron {{m.repeated}} de {{m.previous}}</small></button>
-      <button (click)="select('regular',true)">Constancia<strong>{{ratio(m.regular,m.trained)}}</strong><small>{{m.regular}} de {{m.trained}} en dos días o más</small></button>
+      <button (click)="select('repeated',true)">Retención semanal<strong>{{ratio(m.repeated,m.previous)}}</strong><small>{{m.previous ? 'Volvieron '+m.repeated+' de '+m.previous : 'Sin entrenamientos previos'}}</small></button>
+      <button (click)="select('regular',true)">Constancia<strong>{{ratio(m.regular,m.trained)}}</strong><small>{{m.trained ? m.regular+' de '+m.trained+' en dos días o más' : 'Sin entrenamientos en 7 días'}}</small></button>
     </div>
     <div class="actions">
       <button class="btn btn-secondary btn-small" (click)="select('never',true)">Sin primer entrenamiento · {{m.total-m.activated}}</button>
@@ -82,7 +83,10 @@
     </article>
     <div class="card">
       <h2>Servicio de IA</h2>
-      @if(d.monthly;as month){<p>{{month.remaining}} de {{month.limit}} consultas disponibles este mes. Cupo compartido.</p>}
+      @if(d.monthly;as month){
+        <p>Consultas externas habilitadas · {{month.used}} solicitudes usadas de {{month.limit}} este mes.</p>
+        <p class="muted small">Quedan {{month.remaining}}. El cupo compartido se renueva el {{date(month.resetsAt)}} (hora argentina).</p>
+      }
       @else{<p>Las consultas externas están desactivadas. El registro local sigue disponible.</p>}
       <details>
         <summary>Cómo leer los indicadores</summary>
