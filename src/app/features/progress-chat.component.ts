@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, output, signal, viewChild, type ElementRef } from '@angular/core';
+import { Component, DestroyRef, afterNextRender, computed, inject, output, signal, viewChild, type ElementRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { BRAND } from '../brands/brand.token';
 import type { Workout } from '../core/models';
@@ -166,6 +166,7 @@ export class ProgressChatComponent {
   draft = '';
 
   constructor() {
+    afterNextRender(()=>document.getElementById('progress-chat-title')?.focus({ preventScroll:true }));
     this.destroy.onDestroy(() => {
       this.requests.abort();
       const recognition = this.recognition;

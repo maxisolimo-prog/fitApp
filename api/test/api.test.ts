@@ -194,7 +194,10 @@ test('FitBox B-62 through B-73: reporting windows, directory segments, presence 
     assert.deepEqual(result.metrics,totals,filter);
     assert.equal(result.count,expected.length,filter);
     assert.deepEqual(result.users.map((u:{id:number})=>u.id).sort(),expected.map(x=>x.id).sort(),filter);
+    for (const user of result.users) assert.equal(user.signedIn,user.id!==c.id);
   }
+  await pool.execute('UPDATE sessions SET expires_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE user_id=?',[d.id]);
+  assert.equal((await overview('all',d.address)).users[0].signedIn,false);
   for (const q of ['luciana',a.address,'#'+a.id]) {
     const result = await overview('all',q);
     assert.equal(result.count,1);
@@ -615,12 +618,13 @@ test('admin overview requires an explicit grant and a fresh password, counts peo
   assert.equal(data.metrics.online,initial.data.metrics.online+1);
   assert.equal(data.metrics.trained,initial.data.metrics.trained+1);
   assert.equal(data.users[0].week,1);
-  assert.deepEqual(Object.keys(data.users[0]).sort(),['id','name','email','created','last','seen','sessions','week','online','training','students','learner'].sort());
+  assert.deepEqual(Object.keys(data.users[0]).sort(),['id','name','email','created','last','seen','sessions','week','signedIn','online','training','students','learner'].sort());
   assert.equal((await overview(learner)).status,403);
   await learner.call('POST','/api/auth/logout',{});
   assert.equal((await overview(owner,{q:pupil,filter:'training'})).data.count,0);
   await pool.query('UPDATE sessions SET seen_at=UTC_TIMESTAMP(3)-INTERVAL 100 SECOND WHERE seen_at IS NOT NULL');
   assert.equal((await overview(owner,{q:pupil,filter:'online'})).data.count,0);
+  assert.equal((await overview(owner,{q:pupil})).data.users[0].signedIn,true);
   assert.equal((await overview(owner,{q:pupil,filter:'today'})).data.count,1);
   assert.equal((await overview(owner,{filter:'unknown'})).status,400);
   await owner.call('POST','/api/admin/lock',{});

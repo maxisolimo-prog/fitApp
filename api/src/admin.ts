@@ -13,9 +13,10 @@ const byUser = (req: Request) => String((req as AuthedRequest).userId);
 const report = `WITH boundaries AS (
   SELECT UTC_TIMESTAMP(3) AS stamp, DATE(UTC_TIMESTAMP() - INTERVAL 3 HOUR) + INTERVAL 3 HOUR AS today
 ), live AS (
-  SELECT user_id, MAX(IF(training_at > stamp - INTERVAL 90 SECOND,1,0)) AS training
+  SELECT user_id, MAX(IF(seen_at > stamp - INTERVAL 90 SECOND,1,0)) AS online,
+    MAX(IF(seen_at > stamp - INTERVAL 90 SECOND AND training_at > stamp - INTERVAL 90 SECOND,1,0)) AS training
   FROM sessions CROSS JOIN boundaries
-  WHERE seen_at > stamp - INTERVAL 90 SECOND AND expires_at > stamp GROUP BY user_id
+  WHERE expires_at > stamp GROUP BY user_id
 ), workouts_by_user AS (
   SELECT user_id, COUNT(*) AS sessions_count, MAX(finished_at) AS last_workout,
     SUM(finished_at >= today - INTERVAL 6 DAY) AS week_count,
@@ -26,7 +27,7 @@ const report = `WITH boundaries AS (
   SELECT u.id, u.name, u.email, u.created_at, a.seen_at, w.last_workout,
     COALESCE(w.sessions_count,0) AS sessions_count, COALESCE(w.week_count,0) AS week_count,
     COALESCE(w.prev_count,0) AS prev_count, COALESCE(w.days_count,0) AS days_count,
-    l.user_id IS NOT NULL AS online, COALESCE(l.training,0) AS training,
+    l.user_id IS NOT NULL AS signed_in, COALESCE(l.online,0) AS online, COALESCE(l.training,0) AS training,
     IF(a.seen_at BETWEEN today AND stamp,1,0) AS seen_today, u.created_at BETWEEN today - INTERVAL 6 DAY AND stamp AS recent,
     (SELECT COUNT(*) FROM training_links WHERE trainer_id = u.id) AS students,
     EXISTS(SELECT 1 FROM training_links WHERE student_id = u.id) AS learner
@@ -113,7 +114,7 @@ export function activityRoutes(pool: Pool, ai: CoachConfig, scale: number) {
         id:Number(r['id']),name:r['name'],email:r['email'],created:fromSqlDateTime(r['created_at']),
         seen:r['seen_at'] ? fromSqlDateTime(r['seen_at']) : null,
         last:r['last_workout'] ? fromSqlDateTime(r['last_workout']) : null,
-        online:Boolean(r['online']),training:Boolean(r['training']),learner:Boolean(r['learner']),
+        signedIn:Boolean(r['signed_in']),online:Boolean(r['online']),training:Boolean(r['training']),learner:Boolean(r['learner']),
         students:Number(r['students']),sessions:Number(r['sessions_count']),week:Number(r['week_count'])
       }))};
     });

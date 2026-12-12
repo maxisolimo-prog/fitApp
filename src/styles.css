@@ -559,14 +559,25 @@ img { max-width: 100%; }
 .exercise-text { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .exercise-text strong { font-size: 15px; }
 .exercise-text small { font-size: 12px; color: var(--ink-2); }
-.exercise-record { display: flex; flex-direction: column; align-items: flex-end; font-size: 14px; font-weight: 650; white-space: nowrap; }
-.exercise-record small { font-size: 11px; font-weight: 500; color: var(--ink-2); }
+.exercise-record { color: var(--strong); font-size: 12px; font-weight: 600; }
 .exercise-item > app-icon { color: var(--ink-2); }
 .library-filters { display: flex; flex-wrap: wrap; column-gap: 24px; }
 .library-row { display: flex; min-width: 0; align-items: center; padding-right: 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .library-row .exercise-item { flex: 1; min-width: 0; border: 0; background: transparent; }
 .library-row:hover { border-color: var(--ink); }
-@media (max-width: 360px) { .library-row .exercise-item { gap: 8px; padding-inline: 8px; } }
+.library-row .exercise-item { --thumb-size: clamp(72px, 22vw, 92px); gap: 12px; padding: 8px; }
+.library-row .exercise-text { gap: 3px; line-height: 1.35; }
+.library-row .exercise-text strong { font-size: 16px; }
+.library-row .exercise-text small { font-size: 13px; }
+.library-row .exercise-item > app-icon { flex: none; width: 16px; }
+.library-filters .animation-filter { margin: 0; }
+.page:has(#library-title) { gap: 12px; }
+@media (max-width: 480px) {
+  .library-row .exercise-item { gap: 9px; padding-right: 0; }
+  .library-row .exercise-item > app-icon { display: none; }
+  .library-filters { column-gap: 14px; }
+  .library-filters .animation-filter { gap: 6px; font-size: 13px; }
+}
 
 /* ---------- Perfil ---------- */
 .status { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; font-weight: 500; }
@@ -708,15 +719,13 @@ img { max-width: 100%; }
 @media (max-width: 759px) {
   .hide-mobile { display: none; }
   .page-head h1 { font-size: 28px; }
-  .hero { margin-inline: -16px; border-radius: 0; }
-  /* Marca sin saludo: la portada arranca pegada a la barra superior. */
-  .hero-cover { margin-top: -20px; }
-  .hero-body { padding: 200px 20px 24px; gap: 8px; }
+  .hero-body { padding: clamp(96px,18svh,168px) 16px 18px; gap: 10px; }
   .hero::after { background: linear-gradient(180deg, color-mix(in srgb, var(--dark-deep) 0%, transparent) 0%, color-mix(in srgb, var(--dark-deep) 25%, transparent) 30%, color-mix(in srgb, var(--dark-deep) 94%, transparent) 72%); }
-  .hero-body h2 { font-size: 30px; letter-spacing: var(--display-tracking, -0.03em); }
+  .hero-body h2 { font-size: clamp(24px,7vw,30px); text-wrap: balance; overflow-wrap: anywhere; letter-spacing: var(--display-tracking, -0.03em); }
+  .hero .meta-list { gap: 6px 12px; font-size: 12px; }
   .hero-body > p:not(.eyebrow) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .hero .actions { display: grid; grid-template-columns: 1.4fr 1fr; }
-  .hero .actions .btn { min-height: 52px; font-size: 15px; }
+  .hero .actions { display: grid; grid-template-columns: 1.25fr 1fr; gap: 8px; margin-top: 6px; }
+  .hero .actions .btn { min-height: 50px; padding-inline: 6px; font-size: 15px; }
   .quick { min-height: 76px; padding: 14px; gap: 16px; }
   .quick > app-icon { width: 48px; height: 48px; padding: 12px; border-radius: 12px; }
   .quick strong { font-size: 16px; }
@@ -846,3 +855,36 @@ img { max-width: 100%; }
   .focus-nav button span { display: none; }
 }
 .routine-search{max-width:520px;margin:0 0 20px}.routine-search>label{display:block;margin-bottom:8px;font-size:14px;font-weight:600}.routine-results{font-size:14px;color:var(--ink-2);margin:0 0 18px}
+
+/* Pantalla completa e instalación en teléfonos con áreas reservadas. */
+@media (max-width: 959px) {
+  html { --top: env(safe-area-inset-top,0px); --edge: max(env(safe-area-inset-left,0px),env(safe-area-inset-right,0px)); scroll-padding-top: calc(72px + var(--top)); }
+  .shell { padding-inline: var(--edge); --editor-sticky-top: calc(60px + var(--top)); }
+  .topbar { padding: var(--top) 10px 0; height: calc(60px + var(--top)); box-shadow: 0 -80px var(--dark); }
+  .with-session-pill .topbar { flex-basis: calc(60px + var(--top)); }
+  .workout-save { top: calc(60px + var(--top)); }
+  .main { width: 100%; min-width: 0; padding-top: 16px; }
+  .bottom-nav { padding-inline: var(--edge); grid-template-columns: repeat(5,minmax(0,1fr)); }
+  .bottom-nav button { min-width: 0; font-size: clamp(10px,2.9vw,12px); }
+  .bottom-nav button.is-active { box-shadow: inset 0 3px var(--accent); }
+  .coach-fab { display: none; }
+  .mobile-team, .mobile-coach { padding-inline: 8px; font: inherit; font-size: 13px; font-weight: 600; }
+  .mobile-coach { display:flex; gap:5px; align-items:center; justify-content:center; min-height:44px; min-width:44px; flex:none; color:var(--accent); }
+  .mobile-coach app-icon { width:17px; height:17px; }
+  .mobile-coach:active, .mobile-team:active { background:var(--dark-panel); border-radius:10px; }
+  .sheet { padding-top: var(--top); padding-inline: calc(12px + var(--edge)); }
+  .dialog { max-height:calc(100dvh - 32px - var(--top) - env(safe-area-inset-bottom)); overflow:auto; }
+  .is-first-use .main { padding-block:calc(20px + var(--top)) calc(32px + env(safe-area-inset-bottom)); }
+  /* Evitar el zoom automático al enfocar un campo en iOS. Conservar el zoom manual. */
+  body :is(input:not([type=radio],[type=checkbox]),textarea,select):not(.sets-table input[type=number]) { font-size:16px !important; }
+}
+@media(max-width:639px){.dialog{bottom:calc(16px + env(safe-area-inset-bottom))}}
+@media(max-width:374px){
+  .topbar .brand { gap:6px; font-size:16px; }
+  .mobile-team, .mobile-coach { padding-inline:5px; }
+  .mobile-coach app-icon { display:none; }
+  .main { padding-inline:12px; }
+  .resume-card { margin-inline: -12px; }
+  .routine-detail.is-photo .routine-cover { width:calc(100% + 24px); margin-inline:-12px; }
+  .bottom-nav button { padding-inline:0; }
+}

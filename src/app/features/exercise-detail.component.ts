@@ -224,6 +224,15 @@ interface ExerciseSession {
     .technique-note{color:var(--detail-muted);font-size:11px;line-height:1.7;margin:24px 0 0;max-width:58ch}
     .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
     @media(max-width:540px){.exercise-detail{border-radius:16px}.detail-header{padding:22px 20px 20px;gap:12px}.heading-copy h2{font-size:23px}.eyebrow,.section-kicker{font-size:9px}.detail-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:0 8px;gap:0}.detail-tabs button{font-size:11px}.tab-panel{padding:22px 20px 0}.history-panel,.instructions-panel,.muscles-panel,.progress-panel{padding-bottom:24px}.muscle-lists{gap:14px}.muscle-lists dd{font-size:13px}h3{font-size:18px}.metric-field select{padding-left:10px;font-size:11px}.record-line p strong{font-size:32px}.session-count{max-width:100px}.chart-footer{font-size:9px}.empty-progress{padding:24px 14px}.empty-progress h4{font-size:15px}.empty-progress p{font-size:12px}.instruction-list li{gap:15px}.instruction-list p{font-size:13px}}
+    @media(max-width:640px){
+      :host{width:100%;min-width:0;margin-inline:auto}
+      .detail-header{padding:16px 12px;gap:10px}
+      .heading-copy h2{font-size:clamp(20px,5.8vw,25px);text-wrap:balance}
+      .detail-tabs{display:flex;justify-content:space-between;gap:8px;padding:0 10px;overflow-x:auto}
+      .detail-tabs button{font-size:clamp(11px,3vw,13px);flex:none}
+      .tab-panel{padding:18px 14px}
+    }
+    @media(max-width:359px){.detail-tabs{flex-wrap:wrap;gap:0}.detail-tabs button{flex:1 0 30%;min-height:44px;padding:8px 2px}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
   `,
 })

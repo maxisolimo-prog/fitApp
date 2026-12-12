@@ -33,7 +33,7 @@ import { thumbView } from './muscle-focus';
     :host{display:block;flex-shrink:0;width:var(--thumb-size,44px);height:var(--thumb-size,44px)}
     .thumb{display:grid;place-items:center;width:100%;height:100%;overflow:hidden;border-radius:var(--thumb-radius,12px);background:var(--thumb-bg,var(--dark));color:var(--accent);font-size:17px;font-weight:700;line-height:1}
     svg,img{display:block;width:100%;height:100%}
-    img{object-fit:cover}
+    img{object-fit:contain;background:white}
     .base{--part-fill:var(--thumb-base,var(--line-dark));--part-line:var(--thumb-line,var(--muted-on-dark))}
     .secondary{--part-fill:color-mix(in srgb,var(--accent) 40%,var(--thumb-base,var(--line-dark)))}
     .primary{--part-fill:var(--accent)}

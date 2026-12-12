@@ -47,6 +47,7 @@
     </div>
     <article class="card" id="admin-directory">
       <div class="line"><h2>Directorio</h2><span class="muted small" role="status">{{d.count}} de {{m.total}} cuentas</span></div>
+      <p class="muted small">«En línea» indica actividad en los últimos 90 segundos. «Sesión iniciada» indica que la cuenta sigue conectada sin actividad reciente. Tu cuenta de administrador queda fuera del listado.</p>
       <form class="tools" (ngSubmit)="select(filter)">
         <label class="field"><span>Nombre, email o ID</span><input type="search" name="q" [(ngModel)]="query" maxlength="254" autocomplete="off" placeholder="Buscar usuario"></label>
         <label class="field"><span>Filtrar por</span><select name="filter" [ngModel]="filter" (ngModelChange)="select($event)">
@@ -58,13 +59,13 @@
         <details>
           <summary>
             <span><strong>{{person.name}}</strong><small>{{person.email}}</small></span>
-            <span class="presence" [class.live]="person.online">{{person.training?'Entrenando':person.online?'En línea':'Sin conexión'}}</span>
+            <span class="presence" [class.live]="person.online">{{person.training?'Entrenando':person.online?'En línea':person.signedIn?'Sesión iniciada':'Sin sesión'}}</span>
             <span>{{person.week}} {{person.week===1?'sesión':'sesiones'}} en 7 días<small>{{person.students?'Profe · '+person.students+(person.students===1?' alumno':' alumnos'):''}} {{person.learner?'Alumno':!person.students?'Independiente':''}}</small></span>
           </summary>
           <dl>
             <div><dt>ID de cuenta</dt><dd>#{{person.id}}</dd></div>
             <div><dt>Alta</dt><dd>{{date(person.created)}}</dd></div>
-            <div><dt>Última conexión</dt><dd>{{date(person.seen)}}</dd></div>
+            <div><dt>Última actividad</dt><dd>{{date(person.seen)}}</dd></div>
             <div><dt>Última sesión</dt><dd>{{date(person.last)}}</dd></div>
             <div><dt>Sesiones guardadas</dt><dd>{{person.sessions}}</dd></div>
           </dl>

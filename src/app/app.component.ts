@@ -428,20 +428,26 @@ export class AppComponent implements OnDestroy {
       const ping = async () => {
         if (pending || document.hidden) return;
         pending = true;
+        const timeout = new AbortController();
+        const cancel = () => timeout.abort();
+        controller.signal.addEventListener('abort',cancel,{once:true});
+        const deadline = setTimeout(()=>timeout.abort(),10000);
         try {
           const training = !!this.store.activeWorkout() && (this.restSeconds()>0 ||
             (this.view()==='workout' && Date.now()-this.lastTrainingAction<300000));
           const response = await fetch('/api/presence',{method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({training}),signal:controller.signal});
+            body:JSON.stringify({training}),signal:timeout.signal});
           const granted = response.ok && (await response.json()).admin === true;
           if (!controller.signal.aborted) this.admin.set(granted);
-        } catch { if (!controller.signal.aborted) this.admin.set(null); }
-        finally { pending=false; }
+        } catch { /* Reintentar al recuperar la conexión. La API valida cada acceso al panel. */ }
+        finally { clearTimeout(deadline);controller.signal.removeEventListener('abort',cancel);pending=false; }
       };
       untracked(() => void ping());
       const timer = setInterval(ping,30000);
-      document.addEventListener('visibilitychange',ping);
-      cleanup(()=>{ controller.abort();clearInterval(timer);document.removeEventListener('visibilitychange',ping); });
+      document.addEventListener('visibilitychange',ping,{signal:controller.signal});
+      window.addEventListener('online',ping,{signal:controller.signal});
+      window.addEventListener('pageshow',ping,{signal:controller.signal});
+      cleanup(()=>{ controller.abort();clearInterval(timer); });
     });
     // Las hojas y el comentario a medio escribir son de la sesión: si la sesión desaparece (otra pestaña la terminó,
     // llegó otra copia de la cuenta), se cierran solos y lo de atrás vuelve a responder.
@@ -813,7 +819,7 @@ export class AppComponent implements OnDestroy {
   }
 
   openProgressChat() {
-    this.navigate('coach', () => setTimeout(() => document.getElementById('progress-chat-title')?.focus({ preventScroll: true })));
+    this.navigate('coach');
   }
 
   coachFabDown(event: PointerEvent) {
@@ -1107,6 +1113,14 @@ export class AppComponent implements OnDestroy {
       void layer.close().then(go);
     }
     else go();
+  }
+  installFromMenu(){
+    this.accountMenu.set(false);
+    if (this.installPrompt()) { void this.install(); return; }
+    this.navigate('profile',()=>setTimeout(()=>{
+      this.installHelp.set(true);
+      document.getElementById('install-title')?.scrollIntoView({block:'start'});
+    }));
   }
   /** Un aviso con acción queda más tiempo a la vista, para llegar a tocarla. */
   notify(message:string,action:{label:string;run:()=>void;available?:()=>boolean}|null=null){

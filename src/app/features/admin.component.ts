@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 interface DirectoryEntry {
   id:number; name:string; email:string; created:string; seen:string|null; last:string|null;
-  online:boolean; training:boolean; learner:boolean; students:number; sessions:number; week:number;
+  signedIn:boolean; online:boolean; training:boolean; learner:boolean; students:number; sessions:number; week:number;
 }
 interface Overview {
   updated:string; count:number; page:number; users:DirectoryEntry[];

@@ -56,6 +56,9 @@
     @if (brand.features.account) {
       <button class="mobile-team" type="button" (click)="openStudents()">Mis alumnos</button>
     }
+    @if (showCoachFab()) {
+      <button class="mobile-coach" type="button" (click)="openProgressChat()"><app-icon name="chat" />Coach IA</button>
+    }
     <div class="account-tools" (keydown.escape)="accountMenu.set(false); accountButton.focus()">
       <button #accountButton type="button" class="icon-button" (click)="accountMenu.set(!accountMenu())"
         aria-label="Menú de cuenta" [attr.aria-expanded]="accountMenu()" aria-controls="account-popover">
@@ -69,6 +72,9 @@
             <button type="button" (click)="openAccess('register')">Crear cuenta</button>
           }
           <button type="button" (click)="navigate('profile')"><app-icon name="user" />Perfil y datos</button>
+          @if (brand.features.install && !installed()) {
+            <button type="button" (click)="installFromMenu()"><app-icon name="download" />Instalar {{brand.name}}</button>
+          }
           @if (brand.features.account) {
             <button type="button" (click)="openStudents()"><app-icon name="chat" />Mis alumnos</button>
           }
@@ -1084,8 +1090,11 @@
       }
 
       @case ('coach') {
-        <app-progress-chat (closed)="closeProgressChat()" (openWeight)="openWeightProgress('chart')" (openSession)="navigate('workout')"
-          (openWorkout)="openSavedWorkout($event)" (sessionFinished)="clearWorkoutControls()" />
+        @defer (on immediate) {
+          <app-progress-chat (closed)="closeProgressChat()" (openWeight)="openWeightProgress('chart')" (openSession)="navigate('workout')"
+            (openWorkout)="openSavedWorkout($event)" (sessionFinished)="clearWorkoutControls()" />
+        } @loading { <p role="status">Abriendo Coach IA…</p> }
+        @error { <p role="alert">No pudimos abrir el coach. Revisá la conexión y volvé a intentarlo.</p> }
       }
 
       @case ('library') {
@@ -1103,7 +1112,7 @@
             <label class="search">
               <app-icon name="search" />
               <span class="sr-only">Buscar ejercicio</span>
-              <input type="search" name="search" [(ngModel)]="search" placeholder="Buscá por nombre, músculo o equipo" autocomplete="off">
+              <input type="search" name="search" [(ngModel)]="search" placeholder="Nombre, músculo o equipo" autocomplete="off">
             </label>
             <div class="chips" role="group" aria-label="Filtrar por grupo muscular">
               @for (option of muscles; track option) {
@@ -1119,8 +1128,9 @@
                 <li class="library-row">
                   <button type="button" class="exercise-item" [id]="'library-exercise-' + item.id" (click)="openLibraryExercise(item)">
                     <app-exercise-thumb [exercise]="item" />
-                    <span class="exercise-text"><strong>{{ item.name }}</strong><small>{{ item.muscle }} · {{ item.equipment }}</small></span>
-                    @if (recordFor(item.id) > 0) { <span class="exercise-record tabular"><small>Mejor</small>{{ fmt(recordFor(item.id)) }} kg</span> }
+                    <span class="exercise-text"><strong>{{ item.name }}</strong><small>{{ item.muscle }} · {{ item.equipment }}</small>
+                      @if (recordFor(item.id) > 0) { <span class="exercise-record tabular">Mejor marca · {{ fmt(recordFor(item.id)) }} kg</span> }
+                    </span>
                     <app-icon name="chevron" />
                   </button>
                   <app-exercise-favorite [exerciseId]="item.id" [exerciseName]="item.name" />
