@@ -11,6 +11,7 @@
     "dev": "tsx watch src/server.ts",
     "migrate": "tsx src/migrate.ts",
     "test": "tsx --test --test-timeout=30000 test/*.test.ts",
+    "test:nvidia": "tsx src/test-nvidia.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

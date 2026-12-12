@@ -46,7 +46,7 @@ const dictationError = 'El dictado no está disponible en este momento. Probá e
       <header class="page-head">
         <h1 id="progress-chat-title" tabindex="-1">Coach IA</h1>
         <p class="lead">Consultá tu historial, revisá tu plan o registrá una serie.</p>
-        <p class="small muted">{{mode()==='external'?'Gemini disponible para interpretar consultas con tu permiso.':mode()==='exhausted'?'Cupo agotado · Seguís en modo local.':mode()==='error'?'Error del proveedor · Seguís en modo local.':'Modo local · Uso tus registros de este dispositivo. Entiendo ejercicios y frases habituales.'}}</p>
+        <p class="small muted">{{mode()==='external'?provider()+' disponible para interpretar consultas con tu permiso.':mode()==='exhausted'?'Cupo agotado · Seguís en modo local.':mode()==='error'?'Error del proveedor · Seguís en modo local.':'Modo local · Uso tus registros de este dispositivo. Entiendo ejercicios y frases habituales.'}}</p>
       </header>
 
       <app-coach-plans (changed)="remember()" (session)="openWorkout.emit($event)" />
@@ -84,7 +84,7 @@ const dictationError = 'El dictado no está disponible en este momento. Probá e
               }
               @if (message.question; as question) {
                 <p class="small">Se comparte la pregunta y un resumen de tu entrenamiento sin notas ni peso corporal.</p>
-                <button type="button" class="link" [disabled]="waiting()" (click)="askAi(question)">Interpretar con Gemini</button>
+                <button type="button" class="link" [disabled]="waiting()" (click)="askAi(question)">Interpretar con {{provider()}}</button>
               }
             </div>
           }
@@ -204,6 +204,7 @@ export class ProgressChatComponent {
   readonly plans=viewChild(CoachPlansComponent);
   readonly sync=inject(SyncService);
   readonly mode=signal('local');
+  readonly provider=signal('IA externa');
   readonly owner=this.sync.account();
   readonly memoryKey='fitbox-chat-v1:'+this.brand.id+':'+(this.owner??'guest');
   memoryStatus='';
@@ -275,7 +276,9 @@ export class ProgressChatComponent {
       if(!memory.ok||!this.cloud)throw Error();
       const data=await memory.json();
       if(status.ok){
-        this.mode.set((await status.json()).mode);
+        const info=await status.json();
+        this.provider.set(info.provider??'IA externa');
+        this.mode.set(info.mode);
         this.aiEnabled.set(this.mode()==='external');
       }
       if(this.dirty&&data.version!==this.version){this.blocked=true;this.memoryStatus='Hay otra versión en tu cuenta. Tu borrador local sigue disponible.';}
@@ -628,7 +631,7 @@ export class ProgressChatComponent {
       if(exercise)this.dialogue.focus=exercise;
       const panel=this.plans();
       if(panel&&exercise)panel.exerciseId=exercise.id;
-      if(data.facts)this.reply('Gemini interpretó la consulta. FitBox calculó lo siguiente. '+data.facts);
+      if(data.facts)this.reply(this.provider()+' interpretó la consulta. FitBox calculó lo siguiente. '+data.facts);
       else if(data.action==='today')this.handleDialogue('¿Qué me toca hoy?');
       else if(data.action==='adjust'&&panel){panel.tab='load';this.reply('Revisá la propuesta de FitBox.');}
       else if(data.action==='prepare'&&exercise)this.reply('¿Querés registrar '+exercise.name+'? Indicá las series y repeticiones o la duración.');
