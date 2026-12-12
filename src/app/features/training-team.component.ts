@@ -21,6 +21,7 @@ export class TrainingTeamComponent {
   readonly store = inject(WorkoutStore);
   readonly sync = inject(SyncService);
   readonly invitation = input('');
+  readonly studentsRequest = input(0);
   readonly reviewId = input('');
   readonly reviewed = output<void>();
   readonly later = output<void>();
@@ -134,6 +135,9 @@ export class TrainingTeamComponent {
   }
 
   constructor() {
+    effect(() => {
+      if (this.studentsRequest()) this.showTab('students');
+    });
     effect(onCleanup => {
       const account = this.sync.account();
       const invitation = this.invitation();
@@ -369,7 +373,7 @@ export class TrainingTeamComponent {
       this.reviewed.emit();
       setTimeout(()=>document.getElementById('plan-'+review)?.scrollIntoView({block:'center'}));
     }
-    if (preferTrainers && teams.trainers.length && !teams.students.length) this.tab.set('trainers');
+    if (preferTrainers && !this.studentsRequest() && teams.trainers.length && !teams.students.length) this.tab.set('trainers');
     const selectedId = this.student()?.id;
     if (selectedId) this.student.set(teams.students.find(student => student.id === selectedId) ?? null);
   }

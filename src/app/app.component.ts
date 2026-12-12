@@ -347,6 +347,26 @@ export class AppComponent implements OnDestroy {
 
   readonly sync = inject(SyncService);
   readonly admin = signal<boolean | null>(null);
+  readonly accountMenu = signal(false);
+  readonly studentsRequest = signal(0);
+
+  @HostListener('document:click', ['$event.target'])
+  @HostListener('document:focusin', ['$event.target'])
+  closeMenuOutside(target: EventTarget | null) {
+    if (this.accountMenu() && !(target instanceof Element && target.closest('.account-tools'))) this.accountMenu.set(false);
+  }
+
+  openAccess(mode: 'login' | 'register') {
+    this.navigate('profile', () => this.setAccountMode(mode));
+  }
+
+  openStudents() {
+    this.navigate('team', () => {
+      this.teamAccess.set(false);
+      this.reviewAssignment.set('');
+      this.studentsRequest.update(value => value + 1);
+    });
+  }
   private lastTrainingAction = 0;
   @HostListener('document:pointerdown')
   @HostListener('document:keydown')
@@ -1044,6 +1064,7 @@ export class AppComponent implements OnDestroy {
     return this.entryView();
   }
   @HostListener('window:hashchange') hashChanged(){
+    this.accountMenu.set(false);
     const next=this.initialView(),program=this.programEditor();
     if (next!=='team') this.teamAccess.set(false);
     if(program?.editing() && next!=='routines'){
@@ -1074,6 +1095,8 @@ export class AppComponent implements OnDestroy {
   @HostListener('window:appinstalled') appInstalled(){this.installed.set(true);this.installPrompt.set(null);this.notify(`Listo, ${this.brand.name} quedó instalada.`);}
   ngOnDestroy(){clearInterval(this.interval);clearTimeout(this.toastTimer);}
   navigate(view:View,after?:()=>void){
+    this.accountMenu.set(false);
+    if (view !== 'team') this.studentsRequest.set(0);
     const go = () => {if (view !== 'editor') this.weeklyRoutineDraft = null;this.view.set(view);location.hash=view;this.dropSheets();this.selectedRoutine.set(null);this.selectedExercise.set(null);this.selectedHistory.set(null);if(view==='profile')this.profileDraft={...this.store.profile()};this.scrollContent();after?.();};
     const editor = this.routineEditor();
     if (this.view() === 'editor' && view !== 'editor' && editor) editor.requestNavigation(go);

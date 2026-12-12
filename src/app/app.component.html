@@ -31,7 +31,7 @@
       }
       @if (brand.features.account) {
         <button type="button" class="side-link" [class.is-active]="view() === 'team'"
-          [attr.aria-current]="view() === 'team' ? 'page' : null" (click)="navigate('team')">
+          [attr.aria-current]="view() === 'team' ? 'page' : null" (click)="openStudents()">
           <app-icon name="user" />Mis alumnos
         </button>
       }
@@ -53,15 +53,34 @@
       @if (brand.logo; as logo) { <img [src]="logo.src" alt="" [attr.width]="logo.width" [attr.height]="logo.height" [class.brand-wordmark]="logo.wordmark"> }
       @if (!brand.logo?.wordmark) { <span>{{ brand.name }}</span> }
     </button>
-    @if (sync.account()) {
-      <button class="mobile-logout" type="button" (click)="requestLogout()" [disabled]="loggingOut()">
-        <app-icon name="logout" />Cerrar sesión
-      </button>
+    @if (brand.features.account) {
+      <button class="mobile-team" type="button" (click)="openStudents()">Mis alumnos</button>
     }
-    <button type="button" class="icon-button" (click)="navigate('profile')" aria-label="Perfil y datos"
-      [attr.aria-current]="view() === 'profile' ? 'page' : null">
-      <app-icon name="user" />
-    </button>
+    <div class="account-tools" (keydown.escape)="accountMenu.set(false); accountButton.focus()">
+      <button #accountButton type="button" class="icon-button" (click)="accountMenu.set(!accountMenu())"
+        aria-label="Menú de cuenta" [attr.aria-expanded]="accountMenu()" aria-controls="account-popover">
+        <app-icon name="user" />
+      </button>
+      @if (accountMenu()) {
+        <nav id="account-popover" aria-label="Cuenta">
+          <strong>{{ sync.account() || 'Modo invitado' }}</strong>
+          @if (!sync.account() && brand.features.account) {
+            <button type="button" (click)="openAccess('login')">Ingresar</button>
+            <button type="button" (click)="openAccess('register')">Crear cuenta</button>
+          }
+          <button type="button" (click)="navigate('profile')"><app-icon name="user" />Perfil y datos</button>
+          @if (brand.features.account) {
+            <button type="button" (click)="openStudents()"><app-icon name="chat" />Mis alumnos</button>
+          }
+          @if (admin()) {
+            <button type="button" (click)="navigate('admin')"><app-icon name="chart" />Superadministrador</button>
+          }
+          @if (sync.account()) {
+            <button type="button" class="exit" (click)="accountMenu.set(false); accountButton.focus(); requestLogout()" [disabled]="loggingOut()"><app-icon name="logout" />Cerrar sesión</button>
+          }
+        </nav>
+      }
+    </div>
   </header>
 
   <main id="contenido" class="main" tabindex="-1">
@@ -79,6 +98,7 @@
 
     @if (firstUse() && sync.account()) {
       <div class="setup-logout">
+        <button type="button" class="btn btn-secondary btn-small" (click)="openStudents()">Mis alumnos</button>
         <button class="btn btn-secondary btn-small" type="button" (click)="requestLogout()" [disabled]="loggingOut()"><app-icon name="logout" />Cerrar sesión</button>
       </div>
     }
@@ -171,7 +191,7 @@
 
       @case ('home') {
         <section class="page" aria-labelledby="home-title">
-          @if (brand.features.homeOverview) {
+          @if (brand.features.homeOverview && brand.id !== 'fitapp') {
             <header class="page-head">
               <p class="eyebrow">{{ todayLabel }}</p>
               <h1 id="home-title">Hola, {{ store.profile().name }}</h1>
@@ -181,9 +201,6 @@
                   <button type="button" class="btn btn-secondary" (click)="startFreeWorkout()"><app-icon name="play" />Entrenamiento rápido</button>
                 }
                 <button type="button" class="btn btn-secondary" (click)="openWeightProgress()"><app-icon name="chart" />Registrar peso</button>
-                @if (sync.account()) {
-                  <button type="button" class="btn btn-secondary team-home-link" (click)="navigate('team')"><app-icon name="user" />Mis alumnos</button>
-                }
               </div>
             </header>
           } @else {
@@ -1015,7 +1032,8 @@
               </article>
             </div>
 
-            <app-weekly-muscles />
+            @defer (on immediate) { <app-weekly-muscles /> }
+            @error { <p role="alert">No se pudo cargar el resumen muscular.</p> }
             <section class="progress-history" aria-labelledby="progress-history-title">
               <div class="progress-history-head">
                 <h2 id="progress-history-title" class="section-title" tabindex="-1">Historial</h2>
@@ -1141,7 +1159,7 @@
           </section>
         } @else {
         @defer (on immediate) {
-        <app-training-team [invitation]="teamInvitation()" [reviewId]="reviewAssignment()" (later)="navigate('home')" (reviewed)="reviewAssignment.set('')" (accountRequested)="openTeamAccount($event)"
+        <app-training-team [studentsRequest]="studentsRequest()" [invitation]="teamInvitation()" [reviewId]="reviewAssignment()" (later)="navigate('home')" (reviewed)="reviewAssignment.set('')" (accountRequested)="openTeamAccount($event)"
           (invitationClosed)="closeTeamInvitation($event)" (libraryRequested)="navigate('routines')" (calendarRequested)="viewCalendarDate()"
           (weightRequested)="openWeightProgress()" />
         } @placeholder { <p class="page" role="status">Cargando entrenamiento compartido…</p> }
@@ -1176,7 +1194,7 @@
             <h1 id="profile-title">Perfil y datos</h1>
             <p class="lead">{{ sync.account() ? 'Tus datos se guardan en este dispositivo y en tu cuenta.' : 'Tus datos se guardan en este dispositivo.' }}</p>
             @if (brand.features.account) {
-              <button type="button" class="btn btn-secondary" (click)="navigate('team')"><app-icon name="chat" />Mis alumnos · Invitar por WhatsApp</button>
+              <button type="button" class="btn btn-secondary" (click)="openStudents()"><app-icon name="chat" />Mis alumnos · Invitar por WhatsApp</button>
             }
             @if (admin()) {
               <button class="btn btn-primary" type="button" (click)="navigate('admin')"><app-icon name="chart" />Superadministrador</button>
