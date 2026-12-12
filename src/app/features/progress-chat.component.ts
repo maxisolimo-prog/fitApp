@@ -1,6 +1,7 @@
 import { Component, DestroyRef, HostListener, afterNextRender, computed, inject, output, signal, viewChild, type ElementRef } from '@angular/core';
 import { CoachPlansComponent,deskHeaders } from './coach-plans.component';
 import { batchLabel,normalize,operationBase,prepareBatch,token,type Batch } from '../core/coach-actions';
+import { variantQuestion, withVariant } from '../core/coach-variants';
 import { artDate, units } from '../core/coach-engine';
 import { FormsModule } from '@angular/forms';
 import { BRAND } from '../brands/brand.token';
@@ -91,6 +92,14 @@ const dictationError = 'El dictado no está disponible en este momento. Probá e
           @if (waiting()) { <p class="small muted">El coach está respondiendo…</p><button class="link" (click)="stopAi()">Cancelar consulta</button> }
         </div>
 
+        @if (variant; as v) {
+          <div class="variant-picker" role="group" aria-label="Elegí la variante">
+            @for (ex of v.choices; track ex.id) {
+              <button type="button" class="btn btn-secondary btn-small" (click)="answer(ex.name)">{{ex.name}}</button>
+            }
+            <button type="button" class="link" (click)="answer('Cancelá')">Cancelar</button>
+          </div>
+        }
         @if (prepared || pendingBody!==undefined) {
           <div class="chat-session">
            <span class="small">Preparado · {{prepared?label(prepared,currentName):'Peso corporal de hoy · '+pendingBody+' kg'}}</span>
@@ -142,6 +151,8 @@ const dictationError = 'El dictado no está disponible en este momento. Probá e
     .chat { padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
     .chat-session, .chat-form { padding: 14px 18px; display: flex; align-items: center; gap: 12px; }
     .chat-session { justify-content: space-between; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+    .variant-picker { display:flex; flex-wrap:wrap; gap:8px; padding:12px; border-top:1px solid var(--line); }
+    .variant-picker button { white-space:normal; min-height:44px; max-width:100%; padding:8px 12px; }
     .chat-session p { margin: 2px 0 0; }
     .chat-session .actions, .chat-welcome .actions { margin: 0; }
     .chat-log { max-height: clamp(220px, 46dvh, 460px); min-height: 190px; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 18px; }
@@ -214,6 +225,7 @@ export class ProgressChatComponent {
   private writing=false;
   private blocked=false;
   private requestAi?:AbortController;
+  variant?:ReturnType<typeof variantQuestion>;
   private batch?:Batch;
   private pendingWeight?:number;
   private seriesBase?:string;
@@ -237,7 +249,7 @@ export class ProgressChatComponent {
   }
   private snapshot(){
     return {messages:this.messages().slice(-16).map(m=>({text:m.text.slice(0,2400),from:m.from})),
-      dialogue:this.dialogue,pending:this.pendingSeries,batch:this.batch,lastBatch:this.lastBatch,body:this.pendingWeight,
+      variant:this.variant?.raw,dialogue:this.dialogue,pending:this.pendingSeries,batch:this.batch,lastBatch:this.lastBatch,body:this.pendingWeight,
       seriesBase:this.seriesBase,applied:this.applied.slice(-12),draft:this.draft,plans:this.plans()?.memory};
   }
   private restore(content:any){
@@ -248,6 +260,7 @@ export class ProgressChatComponent {
     this.batch=safe(content.batch);this.lastBatch=safe(content.lastBatch);
     this.pendingWeight=typeof content.body==='number'?content.body:undefined;
     this.seriesBase=content.seriesBase;
+    this.variant=typeof content.variant==='string'&&content.variant.length<=1000?variantQuestion(content.variant):undefined;
     this.applied=Array.isArray(content.applied)?content.applied.filter((k:any)=>typeof k==='string'):[];
     this.draft=typeof content.draft==='string'?content.draft.slice(0,1000):'';
     const dialog=content.dialogue??{};
@@ -356,7 +369,9 @@ export class ProgressChatComponent {
     if(!this.store.recordExerciseSets(b.exerciseId,b.reps,b.weight,b.seconds,b.warm)){this.reply(this.store.actionError()??'Error al guardar.');return;}
     this.undo={before,after:JSON.stringify(this.store.activeWorkout()),owner:this.owner};
     this.applied.push(b.id);this.batch=undefined;this.lastBatch=b;
-    this.dialogue.last={exercise:this.dialogue.focus!,weight:b.weight,reps:b.reps.at(-1)};
+    const recorded=this.store.exercises().find(e=>e.id===b.exerciseId);
+    this.dialogue.focus=recorded;
+    this.dialogue.last=recorded?{exercise:recorded,weight:b.weight,reps:b.reps.at(-1)}:undefined;
     this.reply('Sumé '+batchLabel(b,this.currentName)+'. Operación '+b.id.slice(0,6)+'. Al terminar, guardá la sesión.');
   }
   private undoSets(){
@@ -372,9 +387,9 @@ export class ProgressChatComponent {
     const text=normalize(raw);
     if(this.owner!==this.sync.account()){this.reply('Cambió la cuenta. Volvé a abrir el coach.');return true;}
     if(text==='deshacer'){this.undoSets();return true;}
-    const pending=this.batch||this.pendingWeight!==undefined||this.dialogue.draft||this.pendingSeries;
+    const pending=this.variant||this.batch||this.pendingWeight!==undefined||this.dialogue.draft||this.pendingSeries;
     if(pending&&/^(?:cancela(?:r)?(?: la carga)?|no|descartar)$/.test(text)){
-      this.pendingWeight=undefined;this.batch=undefined;this.dialogue.draft=undefined;this.pendingSeries=undefined;this.seriesBase=undefined;
+      this.variant=undefined;this.pendingWeight=undefined;this.batch=undefined;this.dialogue.draft=undefined;this.pendingSeries=undefined;this.seriesBase=undefined;
       this.reply('Cancelé el borrador. No cambié tus registros.');return true;
     }
     if(/^(si|confirmo|confirmar|dale|ok|guardala)$/.test(text)){
@@ -386,17 +401,45 @@ export class ProgressChatComponent {
         return true;
       }
     }
-    const info=this.plans()?.route(raw);
-    if(info){this.reply(info);return true;}
+    if(this.variant&&/(dolor|me duele|molestia|lesion)/.test(text))this.variant=undefined;
+    if(this.variant){
+      if(this.seriesBase!==this.today()+this.currentSession){
+        this.reply('Cambió la fecha o sesión. Cancelá y volvé a pedir el ejercicio.');return true;
+      }
+      const full=withVariant(this.variant.raw,raw);
+      if(!full){this.reply('Elegí una de las variantes o tocá Cancelar. Todavía no guardé nada.');return true;}
+      this.variant=undefined;
+      this.interpret(full);
+      return true;
+    }
+    const ambiguity=variantQuestion(raw);
+    if(ambiguity&&!pending){
+      this.variant=ambiguity;this.seriesBase=this.today()+this.currentSession;
+      this.reply('¿A qué variante te referís? Elegila y sigo con tu mensaje.');return true;
+    }
+    const panel=this.plans();
+    const info=panel?.route(raw,this.dialogue.focus);
+    if(info){
+      if(panel?.tab==='load')this.dialogue.focus=panel.selected;
+      this.reply(info);return true;
+    }
     if(!pending&&/^otra(?: serie)? igual$/.test(text)&&this.lastBatch){this.makeBatch(this.lastBatch);return true;}
     const correction=text.match(/^(?:no,? )?(?:eran|era|son) (\d+(?:[.,]\d+)?)\s*(?:kg|kilos?)?$/);
     if(correction&&this.pendingWeight!==undefined){this.pendingWeight=Number(correction[1].replace(',','.'));this.reply('Peso corregido. Confirmá para guardar.');return true;}
     if(correction&&this.batch&&!this.batch.seconds){
-      if(this.batch.session!==this.currentSession){this.reply('La sesión cambió. Volvé a preparar la carga.');return true;}
+      if(this.batch.date!==this.today()||this.batch.session!==this.currentSession){this.reply('La sesión cambió. Volvé a preparar la carga.');return true;}
       this.makeBatch({...this.batch,weight:Number(correction[1].replace(',','.'))});return true;
     }
     if(!pending&&correction&&this.lastBatch&&this.undo?.after===JSON.stringify(this.store.activeWorkout())){
       this.reply('Primero tocá Deshacer para quitar la serie anterior. Después indicá la carga corregida.');return true;
+    }
+    if(this.batch&&!this.batch.seconds){
+      const reps=text.match(/^(?:eran|fueron|hice) (\d+) (?:reps?|repeticiones)(?: en (?:todas|cada una))?$/);
+      if(reps){
+        if(this.batch.session!==this.currentSession||this.batch.date!==this.today()){this.reply('La sesión cambió. Cancelá el borrador.');return true;}
+        if(Number(reps[1])<1||Number(reps[1])>999){this.reply('Revisá la cantidad de repeticiones.');return true;}
+        this.makeBatch({...this.batch,reps:this.batch.reps.map(()=>Number(reps[1]))});return true;
+      }
     }
     if(this.batch||this.pendingWeight!==undefined){
       if(/[¿?]|^como |^que /.test(text)){if(!this.handleDialogue(raw))this.reply('Tu consulta no cambió el borrador.');}
@@ -407,7 +450,7 @@ export class ProgressChatComponent {
     if(typeof prepared==='string'){this.reply(prepared);return true;}
     if(prepared){
       if(this.dialogue.draft&&this.seriesBase!==this.today()+this.currentSession){this.reply('Cambió la sesión o la fecha. Cancelá el borrador y volvé a prepararlo.');return true;}
-      if(this.dialogue.draft&&this.dialogue.draft.exercise.id!==prepared.exerciseId){this.reply('Hay otro ejercicio pendiente. Cancelalo antes de cambiar.');return true;}
+      if((this.dialogue.draft||this.pendingSeries)&&(this.dialogue.draft??this.pendingSeries)?.exercise.id!==prepared.exerciseId){this.reply('Hay otro ejercicio pendiente. Cancelalo antes de cambiar.');return true;}
       this.makeBatch({...prepared,weight:prepared.weight??this.dialogue.draft?.weight??this.pendingSeries?.weight});return true;
     }
     return false;
@@ -489,6 +532,10 @@ export class ProgressChatComponent {
     this.draft = '';
     this.dictationStatus.set('');
     this.append({ from: 'user', text: raw });
+    this.interpret(raw);
+  }
+
+  private interpret(raw:string):void {
     if(this.action(raw)||this.handleDialogue(raw)){
       this.composer()?.nativeElement.focus();
       return;
@@ -589,7 +636,7 @@ export class ProgressChatComponent {
   }
 
   finish(): void {
-    if(this.dialogue.draft||this.batch||this.pendingWeight!==undefined){
+    if(this.variant||this.dialogue.draft||this.batch||this.pendingWeight!==undefined){
       this.reply('Confirmá o cancelá la serie pendiente antes de guardar la sesión.');
       return;
     }

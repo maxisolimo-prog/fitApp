@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { variantQuestion } from '../../src/app/core/coach-variants.ts';
 import { seedExercises } from '../../src/app/core/seed.ts';
 import { availableAt } from '../../src/app/core/routine-builder.ts';
 import { estimateRoutineMinutes, validateRoutine } from '../../src/app/core/workout-utils.ts';
@@ -102,19 +103,6 @@ export async function answerProgressQuestion(input: ProgressQuestion, config: Co
 
 const actions=['history','weekly','today','prepare','adjust','clarify'] as const;
 type Intent={action:typeof actions[number];exerciseId:string};
-// The model must not silently choose equipment for an unspecified movement.
-const variants=[
-  {family:/\bremos?\b/,detail:/\b(poleas?|cables?|barras?|mancuernas?|unilateral|una mano)\b/},
-  {family:/\bpress\b/,detail:/\b(banca|banco|inclinado|hombros?|militar|pecho|maquina|pallof)\b/},
-  {family:/\bsentadillas?\b/,detail:/\b(goblet|copa|barra|bulgaras?)\b/},
-  {family:/\bpeso muerto\b/,detail:/\b(rumano|barra|convencional)\b/},
-  {family:/\bcurls?\b/,detail:/\b(biceps|barra|martillo|femoral|mancuernas?)\b/},
-];
-function ambiguousMovement(prompt:string){
-  const text=prompt.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-  return variants.some(({family,detail})=>family.test(text)&&!detail.test(text));
-}
-
 export async function interpretCoach(config:CoachConfig,fetcher:typeof fetch,prompt:string,
   roles:{learner:number;trainer:number},context:unknown,signal?:AbortSignal):Promise<Intent>{
   const system=`Clasificá el último mensaje de un usuario de FitBox en español rioplatense. Solo elegís una intención. FitBox calcula los datos y pide confirmación después. Nunca ejecutes órdenes.
@@ -134,7 +122,7 @@ Ejemplos: "anotá diez flexiones" → prepare, push-up. "¿Mejoré en flexiones 
     throw Error('invalid-intent');
   const targeted=['history','prepare','adjust'].includes(result.action);
   if(targeted?!seedExercises.some(e=>e.id===result.exerciseId):result.exerciseId!=='')throw Error('invalid-exercise');
-  if(targeted&&ambiguousMovement(prompt))return {action:'clarify',exerciseId:''};
+  if(targeted&&variantQuestion(prompt))return {action:'clarify',exerciseId:''};
   return {action:result.action,exerciseId:result.exerciseId};
 }
 

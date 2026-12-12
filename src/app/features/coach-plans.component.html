@@ -21,6 +21,7 @@
       }
       @if (tab==='adapt'||tab==='replace'||tab==='load'){
         <label class="field">Rutina<select [(ngModel)]="routineId" (ngModelChange)="oldId=''">
+          @if(!routineId){<option value="">Elegí una rutina</option>}
           @for(r of store.routines();track r.id){<option [value]="r.id">{{r.name}}</option>}
         </select></label>
       }

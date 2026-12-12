@@ -48,9 +48,10 @@ export function coachTurn(raw:string,exercises:readonly Exercise[],context:Dialo
     .map(name=>({name,exercise}))).sort((a,b)=>b.name.length-a.name.length);
   const query=text.replace(/[¿?]/g,'').trim();
   const asksToday=/^(?:y )?(?:que (?:me recomendas|hago|entreno|me toca|toca|rutina me toca)|como sigo)(?: para)?(?: hoy)?$/.test(query);
-  const question=query.match(/^(?:y )?(?:como (?:voy|vengo|ando|va mi progreso)|cuanto (?:hice|levante|levante la ultima vez)|que me recomendas|mi progreso|como mejore|cual fue mi ultima marca)(?: (?:en|para|con|de) (.+))?$/);
-  if(asksToday || question) {
-    const requested=question?.[1]?.replace(/^(?:el |la )/,'');
+  const question=query.match(/^(?:y )?(?:como (?:voy|vengo|ando|va mi progreso|me fue)|mejore|progrese|como evolucione|cuanto (?:hice|levante|levante la ultima vez|hice la ultima vez)|que me recomendas|mi progreso|como mejore|cual fue mi ultima marca)(?: (?:en|para|con|de) (.+))?$/);
+  const followUp=query.match(/^y (?:en|con) (.+)$/);
+  if(asksToday || question || followUp) {
+    const requested=(question?.[1]??followUp?.[1])?.replace(/^(?:el |la )/,'');
     const match=requested && names.find(x=>x.name===requested);
     if(requested&&!match)return {kind:'reply',text:'¿Qué ejercicio querés comparar? Usá el nombre de la Biblioteca para que encuentre tus series.'};
     return {kind:'insight',today:asksToday,exercise:match?match.exercise:asksToday?undefined:draft?.exercise??context.focus};

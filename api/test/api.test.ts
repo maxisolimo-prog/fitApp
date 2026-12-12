@@ -901,11 +901,11 @@ test('B-79/84/86/87 · aislamiento, memoria, decisión, duplicado, concurrencia 
   await pool.execute("INSERT INTO training_assignments(id,trainer_id,student_id,title,definition,created_at,accepted_at) VALUES(?,?,?,'Demo','{}',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",[assignment,trainer,student]);
   const state=sampleState();
   state.profile.focus='fuerza';
-  const r={...state.routines[0],id:routineId,custom:true,name:'Demo',exercises:[{exerciseId,sets:1,reps:8,weight:20,restSeconds:60}]};
+  const r={...state.routines[0],id:routineId,custom:true,name:'Demo',exercises:[{exerciseId,sets:1,reps:8,weight:20,restSeconds:60},{exerciseId:'seated-row',sets:1,reps:8,weight:20,restSeconds:60}]};
   state.routines.push(r);
   state.history=[1,2].map(n=>{
     const w=buildWorkout(r,'demo-'+n,new Date(Date.now()-n*86400000-60000).toISOString());
-    w.sets[0].completed=true;w.sets[0].note='privado';
+    w.sets.forEach(x=>x.completed=true);w.sets[0].note='privado';
     return completeWorkout(w,new Date(Date.now()-n*86400000).toISOString())!;
   });
   const put=await s.call('PUT','/api/state',{baseRevision:0,state});
@@ -958,10 +958,20 @@ test('B-79/84/86/87 · aislamiento, memoria, decisión, duplicado, concurrencia 
   assert.equal(calls,2);
   const policy={...a,action:'policy',mode:'auto',min:18,max:21,step:1,until:new Date(Date.now()+86400000).toISOString().slice(0,10),revision:3};
   assert.equal((await decide(p,policy)).status,403);
+  const staleId='f'.repeat(32);
+  assert.equal((await decide(p,{revision:3,id:staleId})).data.state,'approved');
   assert.equal((await post(p,'decision',policy)).status,200);
+  assert.equal((await decide(s,{id:staleId,revision:3,version:1,action:'accept'})).status,409);
+  assert.equal((await post(p,'decision',{...policy,exerciseId:'seated-row',mode:'review'})).status,200);
+  assert.equal((await desk(p,'GET','team')).data.groups[0].policies.length,2);
   const change={...a,id:'c'.repeat(32),auto:true,policyVersion:1,revision:3};
   assert.equal((await (await post(s,'decision',{...change,id:'d'.repeat(32),after:22})).json() as {state:string}).state,'pending');
   assert.equal((await (await post(s,'decision',change)).json() as {state:string}).state,'applied');
+  assert.equal((await (await post(s,'decision',change)).json() as {duplicate:boolean}).duplicate,true);
+  assert.equal((await post(s,'decision',{...change,after:22})).status,409);
+  const summary=(await desk(p,'GET','team')).data.groups[0];
+  assert.doesNotMatch(JSON.stringify(summary),/privado/);
+  assert.match(JSON.stringify(summary),/"automatic":true/);
   assert.equal((await post(p,'decision',{...policy,mode:'suggest',version:1,revision:4})).status,200);
   assert.equal((await (await post(s,'decision',{...change,id:'e'.repeat(32),after:20,revision:4})).json() as {state:string}).state,'pending');
   await pool.execute('DELETE FROM training_links WHERE trainer_id=? AND student_id=?',[trainer,student]);

@@ -8,7 +8,7 @@ import {title,token} from '../core/coach-actions';
 interface Metric {timed:boolean;routineId:string;exerciseId:string;weight:number;text:string}
 interface Review {
   id:string;version:number;revision:number;state:string;
-  proposal:{exerciseId:string;routineId:string;before:number;after:number;rule:string;reason:string;dates:string[]};
+  proposal:{policyVersion:number;automatic?:boolean;evidence?:{date:string;partial:boolean;sets:{weight:number;reps:number}[]}[];exerciseId:string;routineId:string;before:number;after:number;rule:string;reason:string;dates:string[]};
   audit:{actor:number;at:string;action:string;after:number}[];
 }
 interface Group {
@@ -57,7 +57,7 @@ const headers={'Content-Type':'application/json','X-FitBox-Brand':'fitapp'};
           @if(teacher()){
             <details>
               <summary>Permisos de ajuste de carga</summary>
-              <p>Solo una regla por plan. Guardar una nueva revoca la anterior. Modo inicial de sugerencias.</p>
+              <p>Estos permisos se aplican solo a {{title(m.exerciseId)}} en este plan. Cada ejercicio empieza en modo de sugerencias.</p>
               @if(!automatic){<p>Aplicación automática deshabilitada hasta la revisión profesional y el piloto.</p>}
               <div class="fields">
                 <label class="field">Modo<select [(ngModel)]="mode"><option value="suggest">Solo sugerir</option><option value="review">Revisión del profesor</option><option value="auto" [disabled]="!automatic">Ajustes permitidos</option></select></label>
@@ -79,8 +79,19 @@ const headers={'Content-Type':'application/json','X-FitBox-Brand':'fitapp'};
         <article class="stack">
           <strong>{{title(r.proposal.exerciseId)}} · {{r.proposal.before}} → {{r.proposal.after}} kg</strong>
           <small>{{plan(g,r.proposal.routineId)}} · {{r.proposal.rule}} · {{r.proposal.reason}} {{r.proposal.dates.join(' · ')}}</small>
-          <p>{{states[r.state]}} {{r.revision!==g.revision?'· El plan o los registros cambiaron. Prepará una versión nueva.':''}}</p>
-          @if(r.revision===g.revision){
+          <p>{{states[r.state]}} {{r.proposal.automatic?'· Por permiso del profesor':''}}</p>
+          @if(r.proposal.evidence?.length){
+            <details><summary>Ver series utilizadas</summary>
+              @for(row of r.proposal.evidence;track $index){
+                <p>{{row.date}} {{row.partial?'· Parcial':''}}</p>
+                @for(s of row.sets;track $index){<small>{{s.weight}} kg × {{s.reps}} rep · </small>}
+              }
+            </details>
+          }
+          @if(!current(g,r)&&['pending','deferred','approved','applied'].includes(r.state)){
+            <p>El plan, los registros o los permisos cambiaron. Prepará una versión nueva.</p>
+          }
+          @if(current(g,r)){
             @if(teacher()&&['pending','deferred'].includes(r.state)){
               <div class="actions">
                <button class="btn btn-primary" [disabled]="busy()" (click)="decide(g,'approve',r)">Aprobar</button>
@@ -121,10 +132,14 @@ export class CoachBoardComponent {
  after=0;min=0;max=0;step=1;until=this.today;mode='suggest';question='sets';
  person(g:Group){return (this.teacher()?this.team().students:this.team().trainers).find(x=>x.id===(this.teacher()?g.student:g.trainer))?.name??'Vínculo';}
  plan(g:Group,id:string){return g.plans.find(x=>x.id===id)?.name;}
- pending(g:Group){return g.reviews.filter(x=>x.revision===g.revision&&['pending','deferred','approved'].includes(x.state)).length;}
+ current(g:Group,r:Review){
+   const p=g.policies.find(x=>x.routineId===r.proposal.routineId&&x.exerciseId===r.proposal.exerciseId);
+   return r.revision===g.revision&&(r.state==='applied'||r.proposal.policyVersion===(p?.version??0));
+ }
+ pending(g:Group){return g.reviews.filter(x=>this.current(g,x)&&['pending','deferred','approved'].includes(x.state)).length;}
  select(g:Group){this.selected=g;this.metric=g.metrics[0];this.settings(g);}
  settings(g:Group){
-   const p=g.policies.find(x=>x.routineId===this.metric?.routineId);
+   const p=g.policies.find(x=>x.routineId===this.metric?.routineId&&x.exerciseId===this.metric?.exerciseId);
    this.after=this.metric?.weight??0;this.min=p?.min??0;this.max=p?.max??this.after;this.step=p?.step??1;
    this.mode=p?.mode??'suggest';this.until=p?.until??shift(this.today,7);
  }
@@ -142,7 +157,7 @@ export class CoachBoardComponent {
    if(this.busy())return;
    this.busy.set(true);
    const target=review?.proposal??this.metric!;
-   const p=g.policies.find(x=>x.routineId===target.routineId);
+   const p=g.policies.find(x=>x.routineId===target.routineId&&x.exerciseId===target.exerciseId);
    try{
      if(!this.teacher()){
        await this.sync.syncNow();

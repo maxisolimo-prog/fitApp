@@ -18,6 +18,11 @@ async function rows(db:Pool|PoolConnection,sql:string,params:unknown[]){
 async function feedback(db:Pool|PoolConnection,id:number){
   return await rows(db,'SELECT CAST(workout_id AS CHAR) workoutId,day date,effort,minutes FROM coach_feedback WHERE user_id=? AND day>=? ORDER BY day DESC LIMIT 90',[id,shift(today(),-90)]) as unknown as Feedback[];
 }
+// Older deployments stored one policy per plan. Keep independent versions for each exercise.
+function planPolicies(definition:string):Policy[]{
+  const value=JSON.parse(definition);
+  return Array.isArray(value)?value:[value];
+}
 const conflict='El registro cambió. Actualizá antes de continuar.';
 class DeskError extends Error { constructor(readonly code:number,message:string){super(message);} }
 function check(ok:unknown,code=422,msg='Revisá los datos de la propuesta.'):asserts ok {if(!ok)throw new DeskError(code,msg);}
@@ -117,7 +122,7 @@ export function coachDesk(pool:Pool,ai:CoachConfig,fetcher:typeof fetch=fetch,sc
         if(report.planned.some(p=>p.date<today()&&!report.sessions.some(w=>w.date===p.date&&p.id===w.routineId&&!w.partial)))alerts.push('Revisar cumplimiento semanal');
         if(metrics.some(m=>m.plateau))alerts.push('Misma marca en tres fechas. Revisar contexto');
         result.push({student,trainer,revision,alerts,plans:plans.map(r=>({id:r.id,name:r.name})),metrics,report,
-          reviews:reviews.map(r=>({...r,proposal:JSON.parse(r.proposal),audit:JSON.parse(r.audit)})),policies:policies.map(p=>JSON.parse(p.definition))});
+          reviews:reviews.map(r=>({...r,proposal:JSON.parse(r.proposal),audit:JSON.parse(r.audit)})),policies:policies.flatMap(p=>planPolicies(p.definition))});
       }
       return result;
     });
@@ -138,7 +143,8 @@ export function coachDesk(pool:Pool,ai:CoachConfig,fetcher:typeof fetch=fetch,sc
       const [target]=await rows(db,'SELECT weight,position FROM routine_exercises WHERE user_id=? AND routine_id=? AND exercise_id=? AND duration_seconds IS NULL FOR UPDATE',[student,routineId,exerciseId]);
       check(target);
       const [stored]=await rows(db,'SELECT version,definition FROM coach_policies WHERE trainer_id=? AND student_id=? AND routine_id=? FOR UPDATE',[trainer,student,routineId]);
-      const policy:Policy|undefined=stored&&JSON.parse(stored.definition);
+      const rules=stored?planPolicies(stored.definition):[];
+      const policy=rules.find(p=>p.exerciseId===exerciseId);
       if(action==='policy'){
         check(actor===trainer,403,'Solo el profesor define permisos.');
         check((policy?.version??0)===version&&account.revision===revision,409,conflict);
@@ -147,7 +153,7 @@ export function coachDesk(pool:Pool,ai:CoachConfig,fetcher:typeof fetch=fetch,sc
         check(['suggest','auto','review'].includes(mode)&&validSetValues(1,min)&&validSetValues(1,max)&&min<=max&&[0.5,1,1.25,2,2.5,5].includes(step));
         check(typeof until==='string'&&/^\d{4}-\d\d-\d\d$/.test(until)&&Number.isFinite(Date.parse(until+'T12:00Z'))&&until>=today()&&until<=shift(today(),90)&&shift(until,0)===until);
         const value={mode,exerciseId,routineId,min,max,step,until,version:version+1};
-        await db.execute('INSERT INTO coach_policies VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE version=VALUES(version),definition=VALUES(definition)',[trainer,student,routineId,value.version,JSON.stringify(value)]);
+        await db.execute('INSERT INTO coach_policies VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE version=VALUES(version),definition=VALUES(definition)',[trainer,student,routineId,(stored?.version??0)+1,JSON.stringify([...rules.filter(p=>p.exerciseId!==exerciseId),value])]);
         return value;
       }
       const [existing]=await rows(db,'SELECT * FROM coach_reviews WHERE trainer_id=? AND student_id=? AND id=? FOR UPDATE',[trainer,student,id]);
@@ -155,11 +161,18 @@ export function coachDesk(pool:Pool,ai:CoachConfig,fetcher:typeof fetch=fetch,sc
       const log=existing?JSON.parse(existing.audit):[];
       if(existing){
         check(old.routineId===routineId&&old.exerciseId===exerciseId,409,conflict);
-        if(log.some((x:any)=>x.actor===actor&&x.action===action&&x.version===version))return {state:existing.state,duplicate:true};
+        const retry=log.find((x:any)=>x.actor===actor&&x.action===action&&x.version===version);
+        if(retry){
+          if(action==='propose'||action==='edit')check(retry.after===req.body.after,409,conflict);
+          return {state:existing.state,duplicate:true};
+        }
       }
       check(account.revision===revision,409,conflict);
       const before=Number(target.weight),after=req.body.after;
       const sameVersion=existing&&version===existing.version&&existing.revision===revision;
+      if(existing&&['approve','edit','accept'].includes(action)){
+        check(old.policyVersion===(policy?.version??0),409,'El profesor cambió los permisos. Prepará una propuesta nueva.');
+      }
       let status='',proposal=old,write:number|undefined;
       if(action==='propose'){
         check(!existing&&version===0,409,conflict);
@@ -179,6 +192,16 @@ export function coachDesk(pool:Pool,ai:CoachConfig,fetcher:typeof fetch=fetch,sc
         const automatic=reviewed&&actor===student&&policy&&req.body.auto===true&&safe&&!flags&&
           suggested&&!suggested.review&&suggested.weight===after&&
           allowed(policy,{before,after,exerciseId,routineId,version:req.body.policyVersion},today());
+        if(req.body.auto===true&&actor===student){
+          const reason=!reviewed?'La aplicación automática está deshabilitada':
+            !policy||policy.mode!=='auto'||policy.version!==req.body.policyVersion?'Permiso ausente o modificado':
+            policy.until<today()?'Permiso vencido':
+            !allowed(policy,{before,after,exerciseId,routineId,version:req.body.policyVersion},today())?'Fuera del rango o incremento permitido':
+            flags||!safe?proposal.reason:suggested?.reason??'Faltan datos para aplicar';
+          proposal.reason=automatic?reason:'Requiere revisión. '+reason;
+        }
+        proposal.automatic=!!automatic;
+        proposal.evidence=records.map(r=>({date:r.date,partial:r.partial,sets:r.sets}));
         status=automatic?'applied':actor===trainer?'approved':'pending';
         if(automatic)write=after;
       }else if(['approve','reject','defer','edit'].includes(action)){
@@ -198,7 +221,7 @@ export function coachDesk(pool:Pool,ai:CoachConfig,fetcher:typeof fetch=fetch,sc
         await db.execute('UPDATE routine_exercises SET weight=? WHERE user_id=? AND routine_id=? AND position=?',[write,student,routineId,target.position]);
         await db.execute('UPDATE users SET revision=revision+1 WHERE id=?',[student]);next++;
       }
-      log.push({actor,action,version,at:new Date().toISOString(),after:proposal.after,status,source:'FitBox',rule:RULE});
+      log.push({actor,action,version,at:new Date().toISOString(),after:proposal.after,status,source:proposal.automatic&&action==='propose'?'policy':'manual',rule:RULE,policyVersion:policy?.version??0});
       if(existing)await db.execute('UPDATE coach_reviews SET actor_id=?,revision=?,version=version+1,state=?,proposal=?,audit=?,changed=UTC_TIMESTAMP(3) WHERE id=?',[actor,next,status,JSON.stringify(proposal),JSON.stringify(log),id]);
       else await db.execute('INSERT INTO coach_reviews VALUES(?,?,?,?,?,1,?,?,?,UTC_TIMESTAMP(3))',[id,trainer,student,actor,next,status,JSON.stringify(proposal),JSON.stringify(log)]);
       return {state:status};

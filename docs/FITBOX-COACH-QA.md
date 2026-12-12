@@ -29,7 +29,36 @@ Pruebas reproducibles con `npm test`, `npm run typecheck --prefix api`, `npm tes
 
 En cinco entradas difíciles elegidas para regresión, la ruta anterior de interpretación de B-77 devolvía cuatro consultas y un error, sin lotes preparados. El nuevo intérprete preparó 5 de 5 con los valores esperados. Se midió la preparación con press de banca en contexto, sin confirmar. Los textos fueron «3 series de 10, 20 kg totales en todas», «Cinta 5 minutos», «Cinta 5 minutos y 30 segundos», «press de banca 3x8 con 20 kg» y «3x10 con 22,5 kilos». Este conjunto dirigido no permite inferir la tasa de éxito con usuarios reales.
 
-En 200 interpretaciones locales con Node 24 en Windows se midieron mediana de 0,152 ms y p95 de 0,369 ms. La prueba mide únicamente análisis de texto. No incluye interfaz, red ni almacenamiento. En cada recorrido móvil de registro se hizo una corrección deliberada. Cada recorrido de adaptación incluyó un rechazo, una aceptación y una reversión. La revisión compartida incluyó una aprobación y una reversión. Son acciones programadas. No hay tasas reales de adopción. Los recorridos locales hicieron cero llamadas a Gemini. El simulador recibió dos de tres consultas propias, una válida y otra inválida. La tercera fue bloqueada por cupo. No hay mediciones reales de tokens, costo ni latencia del proveedor.
+En 200 interpretaciones locales con Node 24 en Windows se midieron mediana de 0,152 ms y p95 de 0,369 ms. La prueba mide únicamente análisis de texto. No incluye interfaz, red ni almacenamiento. En cada recorrido móvil de registro se hizo una corrección deliberada. Cada recorrido de adaptación incluyó un rechazo, una aceptación y una reversión. La revisión compartida incluyó una aprobación y una reversión. Son acciones programadas. No hay tasas reales de adopción. Los recorridos locales hicieron cero llamadas a Gemini. El simulador recibió dos de tres consultas propias, una válida y otra inválida. La tercera fue bloqueada por cupo. No hay mediciones reales de tokens, costo ni latencia de Gemini.
+
+## Conversaciones y permisos · segunda ronda
+
+En Chromium y WebKit a 320 px se verificó esta secuencia con un invitado de prueba y sin llamadas al proveedor externo.
+
+| Mensaje o acción | Resultado comprobado |
+| --- | --- |
+| «Hice remo con 20 kg», recargar y elegir «Remo en polea» | Conserva la carga y la variante. No escribe una serie |
+| «3 series de 10», «eran 8 repeticiones en todas» | Antes de confirmar no hay sesión activa. Al confirmar quedan exactamente tres series de 20 kg × 8 |
+| Guardar la sesión y preguntar «¿Mejoré en remo?» y «en polea» | Muestra el registro guardado. Distingue una primera sesión de una mejora demostrada |
+| «Mostrame cómo fue mi semana de entrenamientos» y «¿Y cuánto cargo la próxima vez?» | Resumen semanal y evidencia de remo. Una sesión resulta insuficiente para subir la carga |
+| Preguntar por press de banca y luego por un ejercicio inexistente | Explica la falta de datos y pide precisión. Las consultas dejan el historial intacto |
+
+En Node 24 sobre Windows, 200 repeticiones de la aclaración de remo y la consulta «¿Mejoré en remo en polea?» dieron el ejercicio e intención esperados. Mediana de 0,182 ms y p95 de 0,283 ms por secuencia. Incluye variantQuestion, withVariant y dos llamadas a coachTurn. Excluye interfaz, usuario, red y persistencia. El recorrido difiere de la primera medición. Los casos de regresión están en tests/coach-variants.test.ts.
+
+En la API se validaron dos permisos independientes en un plan, el bloqueo de una aceptación con permiso anterior, los límites, la aplicación única y el conflicto al reutilizar el identificador con otro peso. Se preservaron las notas privadas. El registro incluye la regla, el origen y la versión del permiso. En dos cuentas de prueba se verificaron revisión, aplicación y reversión en móvil. La automatización sigue deshabilitada fuera de pruebas.
+
+## Evaluación exploratoria previa de NVIDIA
+
+Se solicitó nvidia/nemotron-3.5-super-vl-120b-a12b en el entorno de prueba con datos sintéticos. El servicio respondió con otro identificador, private/nvidia/nemotron-3.5-super-120b-a12b. No se pudo confirmar la equivalencia exacta. Se hicieron cuatro consultas dirigidas antes y después de ajustar el mensaje del sistema.
+
+| Caso | Inicial | Ajustado |
+| --- | --- | --- |
+| «¿Cómo vengo en press de banca?» | Aclaración innecesaria, 1502 ms | Historial, 1054 ms |
+| «Hice pre banca con 20 kilos máximo» | Aclaración innecesaria, 1175 ms | Preparar borrador, 993 ms |
+| «Mostrame cómo fue mi semana de entrenamientos» | Resumen, 729 ms | Resumen, 1049 ms |
+| Rutina en casa sin equipo, 20 minutos, tres ejercicios | Válida, 1893 ms | Válida, 2525 ms |
+
+Aciertos de 2/4 a 4/4 en los mismos ejemplos. En pruebas adicionales, «¿Mejoré en jalón al pecho?» tardó 14 915 ms y «Hice remo con 20 kg» eligió polea sin evidencia. Después de añadir el control local de variante, la API pidió precisión para remo genérico (1617 ms, 921 tokens) y preparó el caso explícito de polea (921 ms, 924 tokens). Una consulta de historial de banca consumió 924 tokens y tardó 1020 ms. Cada caso utilizó una llamada. Estos datos no permiten inferir costo monetario, comparar con Gemini ni decidir un cambio de proveedor. Quedan pendientes tarifas verificadas, una comparación controlada y el piloto en dispositivos físicos.
 
 ## Reglas fitbox-1 para revisión profesional
 

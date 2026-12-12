@@ -11,8 +11,9 @@ export interface Policy {
 export function allowed(p:Policy,change:{exerciseId:string;routineId:string;before:number;after:number;version:number},today:string) {
   return p.mode==='auto' && p.version===change.version && p.until>=today &&
     p.exerciseId===change.exerciseId && p.routineId===change.routineId &&
-    Number.isFinite(change.before) && change.after>=p.min && change.after<=p.max &&
-    Math.abs(change.after-change.before)<=p.step && Number.isInteger(Math.round(1000*(change.after-change.before))/Math.round(p.step*1000));
+    Number.isFinite(change.before) && Number.isFinite(change.after) && change.before>=p.min && change.before<=p.max &&
+    change.after>=p.min && change.after<=p.max && p.step>0 &&
+    Math.abs(Math.abs(change.after-change.before)-p.step)<1e-9;
 }
 
 export const artDate=(iso:string)=>new Date(Date.parse(iso)-10800000).toISOString().slice(0,10);

@@ -5,7 +5,7 @@ import {SyncService} from '../core/sync.service';
 import {adapt,adaptWorkout,available,describe,normalize,resolveExercise,title,token,type Equipment} from '../core/coach-actions';
 import {artDate,evidence,planFor,progression,units,weekly,type Feedback,type Effort} from '../core/coach-engine';
 import {estimateRoutineMinutes,validateRoutine} from '../core/workout-utils';
-import type {Routine,Workout} from '../core/models';
+import type {Exercise,Routine,Workout} from '../core/models';
 
 const days=['lunes','martes','miercoles','jueves','viernes','sabado','domingo'];
 type Patch=Parameters<WorkoutStore['coachChange']>[0];
@@ -90,13 +90,17 @@ export class CoachPlansComponent{
      if(this.feedback[0]===item){this.needsFeedback=false;this.status='Percepción sincronizada.';this.changed.emit();}
    }catch{this.status='Percepción pendiente de sincronizar.';}
  }
- route(raw:string){
+ route(raw:string,focus?:Exercise){
    const text=normalize(raw);
    if(/(dolor|me duele|molestia|lesion)/.test(text)){
      this.effort='molestia';this.proposal=undefined;this.tab='adapt';
      return 'Dejé los cambios en pausa. Consultá a un profesional y revisá el plan con tu profe.';
    }
-   if(/informe semanal|reporte semanal|como (?:voy|vengo) esta semana|resumen semanal/.test(text)){this.tab='report';return 'Abrí tu informe de esta semana.';}
+   if(/informe semanal|reporte semanal|como (?:voy|vengo) esta semana|resumen semanal|como (?:fue|estuvo) mi semana|como me fue esta semana|balance de (?:la|mi) semana/.test(text)){
+     this.tab='report';const r=this.report;
+     const plan=r.planned.length?'Completaste '+r.completed+' de '+r.planned.length+' días del plan. ':'';
+     return 'Esta semana registraste '+r.sessions.length+(r.sessions.length===1?' sesión. ':' sesiones. ')+plan+r.next;
+   }
    if(/me costo (mas|mucho)|poca energia|muy dificil|muy facil/.test(text)){
      this.effort=text.includes('energia')?'baja':text.includes('facil')?'facil':'dificil';this.tab='adapt';
      return 'Tomé tu percepción para la propuesta. Podés guardarla en la sesión o cambiarla.';
@@ -118,9 +122,17 @@ export class CoachPlansComponent{
    if(/(?:pasa|cambia|baja|reduci).*a \d dias/.test(text)){
      this.tab='week';this.week=[...this.store.weeklyPlan()];return 'Elegí qué días querés conservar y revisá la distribución antes de confirmar.';
    }
-   if(/cuanto (peso|cargo|subo)|proxima carga|que carga|cuantas repeticiones|que peso uso|progresion|que peso me recomendas/.test(text)){
-     const ex=resolveExercise(text);if(ex)this.exerciseId=ex.id;
-     this.tab='load';return 'Revisá el objetivo, tu esfuerzo y el incremento disponible.';
+   if(/cuanto (?:cargo|subo|deberia cargar|peso (?:uso|le pongo|levanto))|proxima carga|que carga|cuantas repeticiones|que peso uso|progresion|que peso me recomendas/.test(text)){
+     const followUp=/^(?:y )?(?:cuanto (?:cargo|subo|deberia cargar)|que (?:carga|peso uso)|cuantas repeticiones)(?: (?:para )?la proxima(?: vez)?)?$/.test(text.replace(/[¿?]/g,'').trim());
+     const ex=resolveExercise(text)??(followUp?focus:undefined);
+     if(!ex){this.tab='';return '¿Para qué ejercicio? Por ejemplo, «¿cuánto debería cargar en press de banca?»';}
+     this.tab='load';
+     this.exerciseId=ex.id;
+     const options=this.store.routines().filter(r=>r.exercises.some(e=>e.exerciseId===ex.id));
+     if(!options.some(r=>r.id===this.routineId))this.routineId=options.length===1?options[0].id:'';
+     if(!options.length)return ex.name+' · No figura en tus rutinas. '+this.metric.text;
+     if(!this.current)return ex.name+' · Elegí la rutina para ver el objetivo correcto. '+this.metric.text;
+     return ex.name+' · '+this.current.name+'. '+this.load.reason+' '+this.metric.text;
    }
    if(/record|mi mejor serie|mi volumen|mi fuerza/.test(text)){
      const ex=resolveExercise(text);if(ex)this.exerciseId=ex.id;
