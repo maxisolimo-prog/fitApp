@@ -1252,7 +1252,7 @@ export class AppComponent implements OnDestroy {
     try {
       const raw = await file.text();
       const backup = deserializeState(raw);
-      if (!backup) { this.importError.set('Elegí una copia de seguridad válida de FitApp.'); return; }
+      if (!backup) { this.importError.set(`Elegí una copia de seguridad válida de ${this.brand.name}.`); return; }
       this.pendingImport = raw;
       this.importPreview.set({
         sessions: backup.history.length, measurements: backup.weights.length, routines: backup.routines.length,

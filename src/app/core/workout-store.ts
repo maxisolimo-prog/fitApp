@@ -609,7 +609,7 @@ export class WorkoutStore {
   importJson(json: string): boolean {
     if (this.frozen) return this.fail(NEWER_VERSION);
     const validated = deserializeState(json);
-    if (!validated) return this.fail('La copia de seguridad no tiene un formato FitApp válido. Tus datos actuales siguen intactos.');
+    if (!validated) return this.fail('La copia de seguridad no tiene un formato válido. Tus datos actuales siguen intactos.');
     this.applyState(validated);
     this.persist();
     return true;

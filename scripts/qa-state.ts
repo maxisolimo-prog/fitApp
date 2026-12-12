@@ -28,7 +28,7 @@ export function createQaState(today = new Date()) {
   };
   const dateAt = (offset: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset, 12);
 
-  state.profile = { ...state.profile, name: 'Atleta QA', goal: 'Datos ficticios para revisar FitApp', level: 'Intermedio', weeklyGoal: 3, weight: 75.2 };
+  state.profile = { ...state.profile, name: 'Atleta QA', goal: 'Datos ficticios para revisar FitBox', level: 'Intermedio', weeklyGoal: 3, weight: 75.2 };
   state.routines.push(...[pull, strength, cardio].map(routine => ({ ...routine, duration: estimateRoutineMinutes(routine) })));
   state.weeklyPlan = [pull.id, null, strength.id, null, cardio.id, null, null];
   state.schedule = [

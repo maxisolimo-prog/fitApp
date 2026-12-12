@@ -60,6 +60,7 @@ export function applyBrand(brand: Brand, doc: Document): void {
   root.setAttribute('data-brand', brand.id);
   for (const [name, value] of Object.entries(brandCssVars(brand))) root.style.setProperty(name, value);
   doc.querySelector('meta[name="theme-color"]')?.setAttribute('content', brand.tokens.dark);
+  doc.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', brand.name);
   doc.title = `${brand.name} · Cada sesión cuenta`;
 
   const favicon = doc.querySelector('link[rel="icon"]');

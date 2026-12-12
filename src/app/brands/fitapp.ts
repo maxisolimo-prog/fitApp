@@ -3,12 +3,12 @@ import type { Brand } from './brand';
 const inter = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif";
 
 /**
- * Marca por defecto: FitApp con la paleta Temacy (docs/DESIGN.md).
+ * Marca por defecto: FitBox con la paleta Temacy (docs/DESIGN.md).
  * Estos valores son los mismos que el bloque "marca" de `src/styles.css`; hay un test que lo verifica.
  */
 export const fitapp: Brand = {
   id: 'fitapp',
-  name: 'FitApp',
+  name: 'FitBox',
   logo: { src: 'icons/icon.svg', width: 36, height: 36, wordmark: false },
   icons: { favicon: 'icons/icon.svg', touch: 'icons/icon-192.png' },
   manifest: 'manifest.webmanifest',

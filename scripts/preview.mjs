@@ -38,7 +38,7 @@ function startQa(res, view) {
   const destination = view === 'peso' ? '/#weight' : view === 'progreso' ? '/#progress' : '/#home';
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(`<!doctype html>
 <html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FitApp · QA</title><p id="status">Cargando el perfil ficticio de FitApp…</p>
+<title>FitBox · QA</title><p id="status">Cargando el perfil ficticio de FitBox…</p>
 <script>
   try {
     if (localStorage.getItem(${key}) === null) localStorage.setItem(${key}, ${value});
