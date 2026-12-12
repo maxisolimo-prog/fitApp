@@ -21,7 +21,9 @@ if(!config.apiKey || !config.apiKey.startsWith('nvapi-')){
   const probe:typeof fetch=async(url,options)=>{
     calls++;
     const response=await fetch(url,options);
-    console.log('HTTP',response.status);
+    const result=await response.clone().json().catch(()=>null) as {model?:unknown;usage?:{total_tokens?:number}}|null;
+    const model=typeof result?.model==='string'&&/^[a-z0-9./_-]{1,100}$/i.test(result.model)?result.model:'sin identificar';
+    console.log('HTTP',response.status,'· modelo informado',model,'· tokens',result?.usage?.total_tokens??'sin dato');
     return response;
   };
   console.log('Evaluación con datos sintéticos · '+NVIDIA_MODEL);

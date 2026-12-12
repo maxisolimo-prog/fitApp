@@ -33,11 +33,22 @@ test('NVIDIA · chat estructurado, respuesta válida y autorización solo en la 
     assert.equal(body.chat_template_kwargs.enable_thinking,false);
     assert.equal(body.stream,false);
     assert.equal(body.response_format.type,'json_schema');
+    const input=JSON.parse(body.messages[1].content);
+    assert.equal(input.catalog['Press de banca'],'bench-press');
+    assert.equal(input.prompt,'¿Cómo vengo en press de banca?');
+    assert.ok(body.response_format.json_schema.schema.properties.exerciseId.enum.includes('bench-press'));
     assert.deepEqual(body.response_format.json_schema.schema.required,['action','exerciseId']);
     assert.doesNotMatch(String(init?.body),/nvapi-|another-test|gemini-test/);
     return message(expected);
   },'¿Cómo vengo en press de banca?',roles,null);
   assert.deepEqual(result,expected);
+});
+
+test('NVIDIA · una carga sin variante sigue pendiente aunque el modelo haya elegido equipo',async()=>{
+  const guessed={action:'prepare',exerciseId:'seated-row'};
+  const infer=(prompt:string)=>interpretCoach(config,async()=>message(guessed),prompt,roles,null);
+  assert.deepEqual(await infer('Hice remo con 20 kg'),{action:'clarify',exerciseId:''});
+  assert.deepEqual(await infer('Hice remo en polea con 20 kg'),guessed);
 });
 
 test('NVIDIA · rechaza escritura, ejercicio desconocido, salida truncada, cancelación y errores',async()=>{
