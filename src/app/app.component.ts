@@ -150,7 +150,8 @@ export class AppComponent implements OnDestroy {
     ].filter(section => section.rows.length);
   });
   private sheetTrigger: HTMLElement|null = null;
-  readonly confirmation = signal<'discard'|'delete'|'import'|'partial'|null>(null);
+  readonly confirmation = signal<'discard'|'delete'|'import'|'partial'|'logout'|null>(null);
+  readonly loggingOut = signal(false);
   readonly weekOffset = signal(0);
   readonly restUntil = signal(this.savedRest());
   readonly restSeconds = computed(() => Math.max(0, Math.ceil((this.restUntil() - this.now())/1000)));
@@ -359,6 +360,7 @@ export class AppComponent implements OnDestroy {
   readonly passwordResetToken = signal(this.readResetToken());
   readonly minPasswordLength = MIN_PASSWORD_LENGTH;
   readonly teamInvitation = signal(this.readTeamInvite() || this.pendingTeamInvite());
+  readonly teamAccess = signal(false);
   private returnToTeamAfterSignIn = false;
   readonly accountMode = signal<'login'|'register'|'recovery'>(this.passwordResetToken() ? 'recovery' : this.readTeamInvite() ? 'register' : 'login');
   readonly recoveryBusy = signal(false);
@@ -437,7 +439,7 @@ export class AppComponent implements OnDestroy {
       else if (this.lastFocus) { const el=this.lastFocus; this.lastFocus=null; setTimeout(() => { if (el.isConnected) el.focus(); }); }
     });
     effect(cleanup => {
-      const inviteAccess = this.view() === 'team' && this.teamInvitation() && !this.sync.account();
+      const inviteAccess = this.view() === 'team' && (this.teamInvitation() || this.teamAccess()) && !this.sync.account();
       if ((!['profile', 'welcome'].includes(this.view()) && !inviteAccess) || !this.brand.features.account) return;
       this.sync.account();
       let active = true;
@@ -476,7 +478,8 @@ export class AppComponent implements OnDestroy {
   private finishAccountEntry(): void {
     if (this.sync.status() !== 'synced') return;
     if (this.view() === 'admin') return;
-    if (this.returnToTeamAfterSignIn || this.teamInvitation()) {
+    if (this.returnToTeamAfterSignIn || this.teamInvitation() || this.teamAccess()) {
+      this.teamAccess.set(false);
       this.returnToTeamAfterSignIn = false;
       if (this.readTeamInvite()) {
         this.rememberTeamInvitation();
@@ -574,15 +577,28 @@ export class AppComponent implements OnDestroy {
       this.recoveryBusy.set(false);
     }
   }
+  requestLogout(){
+    const ask = () => this.confirmation.set('logout');
+    if (this.view()==='editor' || this.programEditor()?.editing()) this.navigate('profile',ask);
+    else ask();
+  }
   async logout(){
-    if(await this.sync.logout()){
+    if (this.loggingOut()) return;
+    this.loggingOut.set(true);
+    try {
+      if (!await this.sync.logout()) {
+        this.notify(this.sync.error() || 'No se pudo cerrar sesión. Revisá tu conexión y volvé a intentar.');
+        return;
+      }
+      this.clearWorkoutControls();
       this.profileDraft={...this.store.profile()};
+      this.accountEmail=this.deletePassword='';
       this.setAccountMode('login');
       this.welcomeForm.set(false);
       if (this.returnToTeamAfterSignIn || this.teamInvitation()) this.navigate('team');
-      else if (this.entryView() === 'welcome') this.openFirstUseView('welcome');
+      else this.openFirstUseView('welcome');
       this.notify('Cerraste sesión. Tus datos quedan guardados en tu cuenta.');
-    }
+    } finally { this.loggingOut.set(false); }
   }
   async deleteAccount(){const ok=await this.sync.deleteAccount(this.deletePassword);this.deletePassword='';if(ok)this.notify('Cuenta eliminada. Tus datos siguen en este dispositivo.');}
   async resolveConflict(keep:'server'|'local'){await this.sync.resolveConflict(keep);this.profileDraft={...this.store.profile()};this.notify(keep==='server'?'Usás los datos de tu cuenta.':'Tu cuenta ahora tiene los datos de este dispositivo.');if(this.view()==='welcome'||this.returnToTeamAfterSignIn||this.teamInvitation())this.finishAccountEntry();}
@@ -992,6 +1008,12 @@ export class AppComponent implements OnDestroy {
     }
   }
   openTeamAccount(mode: 'login' | 'register'): void {
+    if (!this.sync.account() && !this.teamInvitation()) {
+      this.teamAccess.set(true);
+      this.setAccountMode(mode);
+      this.scrollContent();
+      return;
+    }
     this.returnToTeamAfterSignIn = true;
     this.rememberTeamInvitation();
     this.navigate('profile', () => this.setAccountMode(mode));
@@ -1023,6 +1045,7 @@ export class AppComponent implements OnDestroy {
   }
   @HostListener('window:hashchange') hashChanged(){
     const next=this.initialView(),program=this.programEditor();
+    if (next!=='team') this.teamAccess.set(false);
     if(program?.editing() && next!=='routines'){
       history.replaceState(history.state,'','#routines');program.requestNavigation(()=>this.navigate(next));return;
     }

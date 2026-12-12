@@ -39,6 +39,11 @@
         [attr.aria-current]="view() === 'profile' ? 'page' : null" (click)="navigate('profile')">
         <app-icon name="user" />Perfil y datos
       </button>
+      @if (sync.account()) {
+        <button class="side-link logout-link" type="button" (click)="requestLogout()" [disabled]="loggingOut()">
+          <app-icon name="logout" />Cerrar sesión
+        </button>
+      }
     </div>
   </aside>
 
@@ -48,6 +53,11 @@
       @if (brand.logo; as logo) { <img [src]="logo.src" alt="" [attr.width]="logo.width" [attr.height]="logo.height" [class.brand-wordmark]="logo.wordmark"> }
       @if (!brand.logo?.wordmark) { <span>{{ brand.name }}</span> }
     </button>
+    @if (sync.account()) {
+      <button class="mobile-logout" type="button" (click)="requestLogout()" [disabled]="loggingOut()">
+        <app-icon name="logout" />Cerrar sesión
+      </button>
+    }
     <button type="button" class="icon-button" (click)="navigate('profile')" aria-label="Perfil y datos"
       [attr.aria-current]="view() === 'profile' ? 'page' : null">
       <app-icon name="user" />
@@ -67,6 +77,11 @@
       <div class="banner" role="status"><app-icon name="info" /><p>Estás sin conexión. Podés seguir registrando: tus datos se guardan en este dispositivo.</p></div>
     }
 
+    @if (firstUse() && sync.account()) {
+      <div class="setup-logout">
+        <button class="btn btn-secondary btn-small" type="button" (click)="requestLogout()" [disabled]="loggingOut()"><app-icon name="logout" />Cerrar sesión</button>
+      </div>
+    }
     @switch (view()) {
       @case ('welcome') {
         <section class="welcome" aria-labelledby="welcome-title">
@@ -166,6 +181,9 @@
                   <button type="button" class="btn btn-secondary" (click)="startFreeWorkout()"><app-icon name="play" />Entrenamiento rápido</button>
                 }
                 <button type="button" class="btn btn-secondary" (click)="openWeightProgress()"><app-icon name="chart" />Registrar peso</button>
+                @if (sync.account()) {
+                  <button type="button" class="btn btn-secondary team-home-link" (click)="navigate('team')"><app-icon name="user" />Mis alumnos</button>
+                }
               </div>
             </header>
           } @else {
@@ -1100,7 +1118,17 @@
       }
 
       @case ('team') {
-        @if (teamInvitation() && !sync.account()) {
+        @if (teamAccess() && !teamInvitation() && !sync.account()) {
+          <section class="page first-use-page" aria-labelledby="team-access-title">
+            <header class="page-head">
+              <p class="eyebrow">Mis alumnos</p>
+              <h1 id="team-access-title">Ingresá para invitar</h1>
+              <p class="lead">Cuando entres, elegí «Invitar por WhatsApp» para compartir un enlace de un solo uso.</p>
+            </header>
+            <ng-container *ngTemplateOutlet="accountCard" />
+            <button type="button" class="link" [disabled]="sync.busy()" (click)="teamAccess.set(false); accountPassword=''">Volver</button>
+          </section>
+        } @else if (teamInvitation() && !sync.account()) {
           <section class="page first-use-page" aria-labelledby="join-title">
             <header class="page-head">
               <p class="eyebrow">Invitación de entrenamiento</p>
@@ -1147,6 +1175,9 @@
             <p class="eyebrow">{{ sync.account() ? 'Tu cuenta' : 'Sin cuenta' }}</p>
             <h1 id="profile-title">Perfil y datos</h1>
             <p class="lead">{{ sync.account() ? 'Tus datos se guardan en este dispositivo y en tu cuenta.' : 'Tus datos se guardan en este dispositivo.' }}</p>
+            @if (brand.features.account) {
+              <button type="button" class="btn btn-secondary" (click)="navigate('team')"><app-icon name="chat" />Mis alumnos · Invitar por WhatsApp</button>
+            }
             @if (admin()) {
               <button class="btn btn-primary" type="button" (click)="navigate('admin')"><app-icon name="chart" />Superadministrador</button>
             }
@@ -1161,12 +1192,6 @@
             </div>
 
             <div class="stack">
-              @if (brand.features.account) {
-                <article class="card" aria-labelledby="team-shortcut-title">
-                  <h2 id="team-shortcut-title">Entrenamiento compartido</h2>
-                  <button type="button" class="btn btn-secondary" (click)="navigate('team')"><app-icon name="user" />Mis alumnos y entrenadores</button>
-                </article>
-              }
               <article class="card" aria-labelledby="data-title">
                 <h2 id="data-title">Tus datos</h2>
                 @if (store.storageError(); as storageError) {
@@ -1322,6 +1347,10 @@
   <div class="overlay" (click)="cancelConfirmation()" aria-hidden="true"></div>
   <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialog-title" aria-describedby="dialog-desc" (keydown.escape)="cancelConfirmation()">
     @switch (action) {
+      @case ('logout') {
+        <h2 id="dialog-title">¿Cerrar sesión en este dispositivo?</h2>
+        <p id="dialog-desc">Tus datos sincronizados quedan guardados en tu cuenta.</p>
+      }
       @case ('partial') {
         <h2 id="dialog-title">¿Guardar la sesión parcial?</h2>
         <p id="dialog-desc">Completaste {{ completedSets() }} de {{ store.activeWorkout()?.sets?.length }} series. Solo se guardan las que marcaste.</p>
@@ -1350,7 +1379,9 @@
     }
     <div class="actions">
       <button type="button" id="dialog-cancel" class="btn btn-secondary" (click)="cancelConfirmation()">{{action === 'partial' ? 'Seguir entrenando' : 'Cancelar'}}</button>
-      @if (action === 'partial') {
+      @if (action === 'logout') {
+        <button type="button" class="btn btn-primary" (click)="confirmation.set(null); logout()">Cerrar sesión</button>
+      } @else if (action === 'partial') {
         <button type="button" class="btn btn-primary" (click)="confirmation.set(null); finish(true)">Guardar parcial</button>
       } @else {
         <button type="button" class="btn btn-danger" (click)="confirmAction()">{{ action === 'discard' ? 'Descartar' : action === 'delete' ? 'Eliminar' : 'Reemplazar' }}</button>
@@ -1414,7 +1445,7 @@
       @if (sync.error() && sync.status() !== 'synced') { <p class="muted small">{{ sync.error() }}</p> }
       <div class="actions">
         <button type="button" class="btn btn-secondary" (click)="sync.syncNow()" [disabled]="sync.busy()">Sincronizar ahora</button>
-        <button type="button" class="btn btn-secondary" (click)="logout()">Cerrar sesión</button>
+        <button type="button" class="btn btn-secondary" (click)="requestLogout()" [disabled]="loggingOut()"><app-icon name="logout" />Cerrar sesión</button>
       </div>
       @if (google()?.enabled && !google()?.linked) {
         <button type="button" class="btn btn-secondary" [disabled]="sync.busy() || googleBusy()" (click)="startGoogle('link')">Vincular Google</button>

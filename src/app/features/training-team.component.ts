@@ -184,14 +184,26 @@ export class TrainingTeamComponent {
     this.notice.set('');
   }
 
-  async createInvite(): Promise<void> {
+  inviteWhatsApp(): void {
+    if (this.busy()) return;
+    this.showTab('students');
+    this.inviteEmail = '';
+    this.inviteLink.set('');
+    this.inviteOpen.set(true);
+    void this.createInvite(true);
+  }
+
+  async createInvite(whatsapp = false): Promise<void> {
     if (this.inviteLink()) return;
     await this.run(async () => {
+      const account = this.sync.account();
       const email = this.inviteEmail.trim();
       const { token } = await this.request<{ token: string }>('/invites', { method: 'POST', body: JSON.stringify(email ? { email } : { mode: 'link' }) });
+      if (!account || this.sync.account() !== account) return;
       const url = new URL(location.pathname, location.origin);
       url.hash = `invitacion=${token}`;
       this.inviteLink.set(url.href);
+      if (whatsapp) window.open(this.whatsappUrl(), '_blank', 'noopener,noreferrer');
     });
   }
 

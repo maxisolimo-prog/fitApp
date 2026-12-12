@@ -58,6 +58,6 @@
 .assignment-day input { width: 16px; height: 16px; accent-color: var(--strong); }
 @media (max-width: 520px) {
   .team-tabs { width: 100%; }
-  .team-toolbar > .btn { width: 100%; }
+  .invite-actions, .invite-actions .btn { width: 100%; }
   .learner-header .actions { width: 100%; }
 }
