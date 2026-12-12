@@ -494,6 +494,38 @@ test('users only ever see their own data', async () => {
   assert.deepEqual((await alice.call('GET', '/api/state')).data.state, state);
 });
 
+test('single-use student links work before registration and require consent from one other account', async () => {
+  const trainer = new Client(), first = new Client(), second = new Client();
+  const password = 'entrenamiento-qa';
+  const path = '/api/training/invites';
+  const address = email();
+  await trainer.call('POST', '/api/auth/register', { email: address, password });
+  assert.equal((await trainer.call('POST', path, {})).status, 400);
+  assert.equal((await trainer.call('POST', path, { email: 'invalid' })).status, 400);
+  const { token } = (await trainer.call('POST', path, { mode: 'link' })).data;
+  const other = (await trainer.call('POST', path, { mode: 'link' })).data.token;
+  assert.match(token, /^[\w-]{43}$/);
+  assert.notEqual(token, other);
+  assert.equal((await trainer.call('POST', path + '/accept', { token })).status, 404);
+  assert.equal((await first.call('POST', path + '/accept', { token })).status, 401);
+  for (const client of [first, second]) {
+    assert.equal((await client.call('POST', '/api/auth/register', { email: email(), password })).status, 201);
+    const preview = await client.call('GET', path + '/' + token);
+    assert.equal(preview.status, 200);
+    assert.equal(preview.data.email, '');
+  }
+  assert.equal((await trainer.call('GET', '/api/training')).data.students.length, 0);
+  const results = await Promise.all([first, second].map(client => client.call('POST', path + '/accept', { token })));
+  assert.deepEqual(results.map(r => r.status).sort(), [204, 404]);
+  const students = (await trainer.call('GET', '/api/training')).data.students;
+  assert.equal(students.length, 1);
+  assert.equal(students[0].sharesWeight, false);
+  assert.equal((await first.call('GET', path + '/' + token)).status, 404);
+  assert.equal((await first.call('GET', path + '/' + other)).status, 200);
+  await pool.execute('UPDATE training_invites SET expires_at = UTC_TIMESTAMP(3) WHERE token_hash = UNHEX(SHA2(?,256))', [other]);
+  assert.equal((await second.call('POST', path + '/accept', { token: other })).status, 404);
+});
+
 test('trainer invitations, learner consent and assignments are scoped to the linked accounts', async () => {
   const trainer = new Client(), student = new Client(), stranger = new Client();
   const [trainerEmail, studentEmail, strangerEmail] = [email(), email(), email()];

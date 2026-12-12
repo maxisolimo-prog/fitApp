@@ -1089,12 +1089,25 @@
       }
 
       @case ('team') {
+        @if (teamInvitation() && !sync.account()) {
+          <section class="page first-use-page" aria-labelledby="join-title">
+            <header class="page-head">
+              <p class="eyebrow">Invitación de entrenamiento</p>
+              <h1 id="join-title">Sumate como alumno</h1>
+              <p class="lead">Creá tu cuenta o ingresá si ya tenés una. Después vas a ver quién te invita y decidir si aceptás.</p>
+              <p class="muted small">Si tu profe te invitó a un email específico, usá ese email.</p>
+            </header>
+            <ng-container *ngTemplateOutlet="accountCard" />
+            <button type="button" class="link" [disabled]="sync.busy()" (click)="closeTeamInvitation(false)">Cerrar invitación</button>
+          </section>
+        } @else {
         @defer (on immediate) {
         <app-training-team [invitation]="teamInvitation()" [reviewId]="reviewAssignment()" (later)="navigate('home')" (reviewed)="reviewAssignment.set('')" (accountRequested)="openTeamAccount($event)"
           (invitationClosed)="closeTeamInvitation($event)" (libraryRequested)="navigate('routines')" (calendarRequested)="viewCalendarDate()"
           (weightRequested)="openWeightProgress()" />
         } @placeholder { <p class="page" role="status">Cargando entrenamiento compartido…</p> }
         @error { <p class="page" role="alert">No se pudo abrir el equipo. Revisá la conexión y volvé a entrar.</p> }
+        }
       }
 
       @case ('profile') {

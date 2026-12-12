@@ -44,6 +44,9 @@ export class TrainingTeamComponent {
   readonly notice = signal('');
   readonly inviteOpen = signal(false);
   readonly inviteLink = signal('');
+  readonly canShare = typeof navigator.share === 'function';
+  readonly inviteMessage = 'Te invito a entrenar conmigo. Creá tu cuenta de alumno o ingresá y aceptá la invitación. El enlace dura 7 días y es de un solo uso.';
+  readonly whatsappUrl = computed(() => 'https://wa.me/?text=' + encodeURIComponent(this.inviteMessage + '\n' + this.inviteLink()));
   readonly unlinkConfirmation = signal<{ role: 'student' | 'trainer'; person: TrainingPerson } | null>(null);
   readonly replaceConfirmation = signal<{ id: string; baseline: WeeklyPlan } | null>(null);
   readonly hasWeek = computed(() => this.store.weeklyPlan().some(Boolean));
@@ -182,12 +185,22 @@ export class TrainingTeamComponent {
   }
 
   async createInvite(): Promise<void> {
+    if (this.inviteLink()) return;
     await this.run(async () => {
-      const { token } = await this.request<{ token: string }>('/invites', { method: 'POST', body: JSON.stringify({ email: this.inviteEmail.trim() }) });
+      const email = this.inviteEmail.trim();
+      const { token } = await this.request<{ token: string }>('/invites', { method: 'POST', body: JSON.stringify(email ? { email } : { mode: 'link' }) });
       const url = new URL(location.pathname, location.origin);
       url.hash = `invitacion=${token}`;
       this.inviteLink.set(url.href);
     });
+  }
+
+  async shareInvite(): Promise<void> {
+    try {
+      await navigator.share({ text: this.inviteMessage, url: this.inviteLink() });
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) this.notice.set('Copiá el enlace para compartirlo.');
+    }
   }
 
   async copyInvite(field: HTMLInputElement): Promise<void> {

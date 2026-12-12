@@ -352,7 +352,7 @@ export class AppComponent implements OnDestroy {
   readonly minPasswordLength = MIN_PASSWORD_LENGTH;
   readonly teamInvitation = signal(this.readTeamInvite() || this.pendingTeamInvite());
   private returnToTeamAfterSignIn = false;
-  readonly accountMode = signal<'login'|'register'|'recovery'>(this.passwordResetToken() ? 'recovery' : 'login');
+  readonly accountMode = signal<'login'|'register'|'recovery'>(this.passwordResetToken() ? 'recovery' : this.readTeamInvite() ? 'register' : 'login');
   readonly recoveryBusy = signal(false);
   readonly recoveryError = signal('');
   readonly recoveryMessage = signal('');
@@ -405,7 +405,8 @@ export class AppComponent implements OnDestroy {
       else if (this.lastFocus) { const el=this.lastFocus; this.lastFocus=null; setTimeout(() => { if (el.isConnected) el.focus(); }); }
     });
     effect(cleanup => {
-      if (!['profile', 'welcome'].includes(this.view()) || !this.brand.features.account) return;
+      const inviteAccess = this.view() === 'team' && this.teamInvitation() && !this.sync.account();
+      if ((!['profile', 'welcome'].includes(this.view()) && !inviteAccess) || !this.brand.features.account) return;
       this.sync.account();
       let active = true;
       this.google.set(null);
@@ -433,7 +434,7 @@ export class AppComponent implements OnDestroy {
     const ok = registering ? await this.sync.register(email,password) : await this.sync.login(email,password);
     if(!ok) return;
     this.accountPassword=''; this.profileDraft={...this.store.profile()};
-    this.notify(registering ? 'Cuenta creada.' : 'Ingresaste a tu cuenta.');
+    if (!this.teamInvitation()) this.notify(registering ? 'Cuenta creada.' : 'Ingresaste a tu cuenta.');
     if (registering && this.sync.status() === 'synced' && this.store.profile().setupStage === 'done' && !this.store.hasTrainingData()) {
       this.store.updateProfile({ setupStage: null });
     }
@@ -444,6 +445,11 @@ export class AppComponent implements OnDestroy {
     if (this.sync.status() !== 'synced') return;
     if (this.returnToTeamAfterSignIn || this.teamInvitation()) {
       this.returnToTeamAfterSignIn = false;
+      if (this.readTeamInvite()) {
+        this.rememberTeamInvitation();
+        if (this.pendingTeamInvite() !== this.teamInvitation()) return;
+        history.replaceState(history.state, '', '#team');
+      }
       this.navigate('team');
       return;
     }
@@ -489,6 +495,7 @@ export class AppComponent implements OnDestroy {
   }
   async startGoogle(intent: GoogleIntent) {
     if (this.googleBusy()) return;
+    if (intent === 'login') this.rememberTeamInvitation();
     this.googleBusy.set(true);
     this.googleNotice.set('');
     try {
@@ -945,12 +952,15 @@ export class AppComponent implements OnDestroy {
   private pendingTeamInvite(): string {
     try { return sessionStorage.getItem(TEAM_INVITE_KEY) ?? ''; } catch { return ''; }
   }
-  openTeamAccount(mode: 'login' | 'register'): void {
-    this.returnToTeamAfterSignIn = true;
+  private rememberTeamInvitation(): void {
     const invite = this.teamInvitation();
     if (invite) {
       try { sessionStorage.setItem(TEAM_INVITE_KEY, invite); } catch { /* The current tab still has the invite. */ }
     }
+  }
+  openTeamAccount(mode: 'login' | 'register'): void {
+    this.returnToTeamAfterSignIn = true;
+    this.rememberTeamInvitation();
     this.navigate('profile', () => this.setAccountMode(mode));
   }
   closeTeamInvitation(accepted: boolean): void {
@@ -994,7 +1004,10 @@ export class AppComponent implements OnDestroy {
       this.setAccountMode('login');
     }
     const invite = this.readTeamInvite();
-    if (invite) this.teamInvitation.set(invite);
+    if (invite) {
+      this.teamInvitation.set(invite);
+      if (!this.sync.account()) this.setAccountMode('register');
+    }
     if (next === 'profile' && this.view() !== next) this.profileDraft = { ...this.store.profile() };
     this.view.set(next);this.dropSheets();
   }

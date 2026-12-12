@@ -25,7 +25,8 @@
           <button class="btn btn-secondary" type="button" (click)="accountRequested.emit('register')">Crear cuenta</button>
         </div>
       } @else if (inviteDetails(); as details) {
-        <p><strong>{{ details.name }}</strong> ({{ details.email }}) quiere vincularse como tu entrenador.</p>
+        <p><strong>{{ details.name }}</strong> @if (details.email) { ({{ details.email }}) } te invita a ser su alumno.</p>
+        <p class="muted small">Vas a aceptar con {{ sync.account() }}.</p>
         <p class="muted">Al aceptar podrá asignarte rutinas y ver tus sesiones completadas. Vos elegís si compartís tu peso.</p>
         <button type="button" class="btn btn-primary invite-action" [disabled]="busy()" (click)="acceptInvite()">Aceptar invitación</button>
       } @else if (inviteError(); as message) {
@@ -202,13 +203,23 @@
       @if (tab() === 'students') {
         @if (inviteOpen()) {
           <form class="card invite-card" #inviteForm="ngForm" (ngSubmit)="inviteForm.valid && createInvite()">
-            <h2>Creá una invitación</h2>
-            <p class="muted">El alumno podrá usar el enlace con este email durante 7 días.</p>
-            <label class="field"><span>Email del alumno</span><input type="email" name="studentEmail" [(ngModel)]="inviteEmail" (ngModelChange)="inviteLink.set('')" maxlength="254" required email></label>
-            <button type="submit" class="btn btn-primary invite-action" [disabled]="busy() || !inviteForm.valid">Generar enlace</button>
+            <h2>Invitá a un alumno</h2>
+            <p class="muted">Con el enlace puede crear su cuenta o ingresar y aceptar tu invitación. Es de un solo uso y vence en 7 días.</p>
             @if (inviteLink(); as link) {
+              <p>{{ inviteEmail ? 'Solo puede aceptarlo ' + inviteEmail + '.' : 'Mandáselo en privado. La primera persona que acepte quedará vinculada.' }}</p>
+              <div class="actions">
+                <a class="btn btn-primary" [href]="whatsappUrl()" target="_blank" rel="noopener noreferrer"><app-icon name="chat" />Enviar por WhatsApp</a>
+                @if (canShare) {
+                  <button type="button" class="btn btn-secondary" (click)="shareInvite()"><app-icon name="share" />Compartir</button>
+                }
+                <button type="button" class="btn btn-secondary" (click)="copyInvite(linkField)">Copiar enlace</button>
+              </div>
               <label class="field"><span>Enlace para compartir</span><input #linkField type="text" [value]="link" readonly></label>
-              <button type="button" class="btn btn-secondary invite-action" (click)="copyInvite(linkField)"><app-icon name="share" />Copiar enlace</button>
+              <button type="button" class="link invite-action" (click)="inviteLink.set(''); inviteEmail=''; notice.set('')">Invitar a otra persona</button>
+            } @else {
+              <label class="field"><span>Email del alumno</span><input type="email" name="studentEmail" [(ngModel)]="inviteEmail" [disabled]="busy()" maxlength="254" email placeholder="Opcional" aria-describedby="invite-email-help"></label>
+              <p id="invite-email-help" class="muted small">Podés dejarlo vacío o escribir un email para que solo esa cuenta pueda aceptar.</p>
+              <button type="submit" class="btn btn-primary invite-action" [disabled]="busy() || !inviteForm.valid">Generar enlace</button>
             }
           </form>
         }

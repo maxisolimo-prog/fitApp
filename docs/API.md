@@ -106,7 +106,9 @@ con la misma identidad. La configuración de producción debe usar un dominio au
 
 ## Alumnos y entrenadores
 
-La migración 016 guarda invitaciones, vínculos y asignaciones. `POST /api/training/invites` genera un enlace de un solo uso para un email, con vigencia de siete días. La aceptación requiere una sesión de esa cuenta.
+Las migraciones 016 y 019 permiten invitar a un alumno desde Mis alumnos. `POST /api/training/invites` recibe `{"email":"alumno@example.com"}` para restringir el destinatario o `{"mode":"link"}` para crear un enlace de un solo uso sin email. Ambas opciones vencen a los siete días. Solo se almacena el hash del token. Un enlace nuevo dirigido al mismo email reemplaza al anterior. Los enlaces sin email son independientes y se deben enviar en privado.
+
+El enlace abre `#invitacion=…` y ofrece crear cuenta o ingresar. El destinatario autenticado revisa la invitación y confirma el vínculo mediante `POST /api/training/invites/accept`. El primer alumno que acepta consume el enlace en una transacción. El entrenador no puede aceptar su propia invitación. La vinculación no comparte el peso corporal por defecto.
 
 `GET /api/training` devuelve los vínculos de la cuenta y sus asignaciones recientes. El entrenador puede consultar las últimas sesiones completadas de un alumno vinculado y asignarle una rutina, una rutina fija en los días elegidos o su semana tipo. El alumno incorpora las copias cuando las guarda en su panel. Una rutina fija se repite cada semana y modifica únicamente los días elegidos. Las mediciones de peso permanecen privadas hasta que el alumno comparte su medición más reciente con ese entrenador. Al desvincularse se revoca el acceso y se conservan las sesiones y las rutinas que el alumno ya añadió a su cuenta.
 

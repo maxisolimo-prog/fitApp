@@ -38,8 +38,9 @@ function selectedWeekdays(value: unknown): number[] | null {
 }
 
 async function inviteFor(db: Database, token: Buffer, studentId: number, lock = false): Promise<Row | undefined> {
-  const [invite] = await rows(db, `SELECT t.id, t.name, t.email FROM training_invites i
-    JOIN users t ON t.id = i.trainer_id JOIN users student ON student.id = ? AND student.email = i.student_email
+  const [invite] = await rows(db, `SELECT t.id, t.name, IF(i.student_email IS NULL, '', t.email) AS email FROM training_invites i
+    JOIN users t ON t.id = i.trainer_id JOIN users student ON student.id = ? AND student.id <> t.id
+      AND (i.student_email IS NULL OR student.email = i.student_email)
     WHERE i.token_hash = ? AND i.expires_at > UTC_TIMESTAMP(3)${lock ? ' FOR UPDATE' : ''}`, [studentId, token]);
   return invite;
 }
@@ -152,12 +153,14 @@ export function trainingTeamRoutes(pool: Pool, scale: number): Router {
   });
 
   router.post('/invites', writeLimit, async (req: AuthedRequest, res) => {
-    const email = normalizedEmail(req.body?.email);
-    if (!email) { res.status(400).json({ error: 'Ingresá el email de tu alumno.' }); return; }
+    const byLink = req.body?.mode === 'link' && req.body.email === undefined;
+    const email = byLink ? null : normalizedEmail(req.body?.email);
+    if (!byLink && !email) { res.status(400).json({ error: 'Ingresá el email de tu alumno.' }); return; }
     const trainerId = req.userId!;
     const [trainer] = await rows(pool, 'SELECT email FROM users WHERE id = ?', [trainerId]);
     if (trainer?.['email'] === email) { res.status(400).json({ error: 'Usá el email del alumno.' }); return; }
     const token = randomBytes(32).toString('base64url');
+    await pool.execute('DELETE FROM training_invites WHERE trainer_id = ? AND expires_at <= UTC_TIMESTAMP(3)', [trainerId]);
     await pool.execute(`INSERT INTO training_invites (trainer_id, student_email, token_hash, expires_at)
       VALUES (?, ?, ?, UTC_TIMESTAMP(3) + INTERVAL 7 DAY)
       ON DUPLICATE KEY UPDATE token_hash = VALUES(token_hash), expires_at = VALUES(expires_at)`, [trainerId, email, inviteHash(token)]);
