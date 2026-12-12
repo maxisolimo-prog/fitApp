@@ -6,6 +6,7 @@ import { WorkoutStore } from '../core/workout-store';
 import type { WeeklyPlan, RoutineExercise } from '../core/models';
 import { validateRoutine, weekdayIndex, localDate } from '../core/workout-utils';
 import { IconComponent } from '../icon.component';
+import { CoachBoardComponent } from './coach-board.component';
 
 type TeamTab = 'students' | 'trainers';
 type StudentView = 'progress' | 'assign';
@@ -13,7 +14,7 @@ type StudentView = 'progress' | 'assign';
 @Component({
   selector: 'app-training-team',
   standalone: true,
-  imports: [FormsModule, IconComponent],
+  imports: [FormsModule, IconComponent,CoachBoardComponent],
   templateUrl: './training-team.component.html',
   styleUrl: './training-team.component.css',
 })

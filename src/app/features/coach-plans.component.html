@@ -1,0 +1,103 @@
+<details #desk [open]="!!tab || !!proposal || canUndo" (toggle)="!desk.open && (tab='')">
+  <summary>Mi semana y ajustes del plan</summary>
+  <div class="tools">
+    @for (tool of [['report','Mi semana'],['stats','Mis marcas'],['load','Próxima carga'],['adapt','Adaptar sesión'],['replace','Cambiar ejercicio'],['week','Editar semana'],['program','Programa']]; track tool[0]) {
+      <button type="button" class="btn btn-small btn-secondary" [attr.aria-pressed]="tab===tool[0]" (click)="toggle(tool[0])">{{tool[1]}}</button>
+    }
+  </div>
+  @if (tab) {
+    <article class="panel card">
+      @if (tab==='report') {
+        @let r=report;
+        <h2>Semana del {{r.from}} al {{r.until}}</h2>
+        <p class="muted">Hora argentina · Se recalcula con tus registros.</p>
+        <p>{{r.completed}} de {{r.planned.length}} días del plan completos. En total, {{r.sessions.length-r.partial}} sesiones completas y {{r.partial}} parciales.</p>
+        @for (item of r.sessions;track item.id) {
+          <button class="link" (click)="open(item.id)">{{item.date}} · {{item.partial?'Parcial':'Completa'}} · Ver sesión</button>
+        }
+        @for (f of r.feedback;track f.workoutId) {<p>Percepción · {{f.date}} · {{f.effort}}</p>}
+        @if (weeklyExercise;as comparison){<p class="compare">{{comparison.text}}</p>}
+        <strong>Próximo paso</strong><p>{{r.next}}</p>
+      }
+      @if (tab==='adapt'||tab==='replace'||tab==='load'){
+        <label class="field">Rutina<select [(ngModel)]="routineId" (ngModelChange)="oldId=''">
+          @for(r of store.routines();track r.id){<option [value]="r.id">{{r.name}}</option>}
+        </select></label>
+      }
+      @if (tab==='adapt'||tab==='load'){
+        <label class="field">¿Cómo te sentiste?<select [(ngModel)]="effort">
+          <option value="normal">Sin ajuste de esfuerzo</option><option value="facil">Fue fácil</option><option value="dificil">Me costó más</option><option value="baja">Energía baja</option><option value="molestia">Sentí una molestia</option>
+        </select></label>
+        <button class="link" (click)="setFeedback()">Guardar percepción en {{store.activeWorkout()?'la sesión actual':'la última sesión'}}</button>
+      }
+      @if(tab==='stats'||tab==='load'){
+        <label class="field">Ejercicio<select [(ngModel)]="exerciseId">
+          @for(ex of store.exercises();track ex.id){<option [value]="ex.id">{{ex.name}}</option>}
+        </select></label>
+        @let stats=metric;
+        <p class="compare">{{stats.text}}</p>
+        <p class="muted">Se excluyen series marcadas «Calentamiento» al inicio de la nota. La mejor serie usa la mayor carga y luego las repeticiones. Para asistencia se toma la menor ayuda.</p>
+        @for(id of stats.ids;track id){<button class="link" (click)="open(id)">Ver registro {{$index+1}}</button>}
+        @if(tab==='load'){
+          <label class="field">Incremento disponible (kg)<select [(ngModel)]="step"><option [ngValue]="0">Sin definir</option>@for(n of [0.5,1,1.25,2,2.5,5];track n){<option [ngValue]="n">{{n}}</option>}</select></label>
+          @let suggestion=load;
+          <strong>{{suggestion.explicit?'Objetivo del profesor':'Propuesta del coach'}} · {{suggestion.rule}}</strong>
+          @if(suggestion.reps && !selected.tracking){<p>{{suggestion.weight}} {{units(selected)}} × {{suggestion.reps}} rep</p>}
+          <p>{{suggestion.reason}} {{suggestion.dates.join(' · ')}}</p>
+          <p class="muted">Reglas en evaluación. Confirmá con tu profe antes de modificar el plan.</p>
+        }
+      }
+      @if(tab==='adapt'||tab==='replace'){
+        <label class="field">Equipo disponible<select [(ngModel)]="equipment"><option value="all">Gimnasio</option><option value="dumbbells">Mancuernas y peso corporal</option><option value="body">Sin equipo</option></select></label>
+      }
+      @if(tab==='adapt'){
+        <div class="fields">
+          <label class="field">Minutos disponibles<input type="number" min="1" max="600" [(ngModel)]="minutes"></label>
+          <label class="field">Aplicar a<select [(ngModel)]="scope"><option value="today">Solo hoy</option><option value="future">Rutina futura</option></select></label>
+        </div>
+      }
+      @if(tab==='replace'){
+        <label class="field">Reemplazar<select [(ngModel)]="oldId"><option value="">Elegí ejercicio</option>@for(e of current?.exercises;track e.exerciseId){<option [value]="e.exerciseId">{{title(e.exerciseId)}}</option>}</select></label>
+        <label class="field">Por<select [(ngModel)]="newId"><option value="">Elegí reemplazo</option>@for(e of store.exercises();track e.id){<option [value]="e.id">{{e.name}}</option>}</select></label>
+      }
+      @if(tab==='week'||tab==='program'){
+        @if(tab==='program'){<label class="field">Semanas de la secuencia<input type="number" [(ngModel)]="weeks" min="1" max="12"></label>}
+        <div class="fields">
+          @for(name of days;track name;let i=$index){
+            <label class="field">{{name}}<select [(ngModel)]="week[i]"><option [ngValue]="null">Descanso</option>
+              @for(r of store.routines();track r.id){<option [value]="r.id">{{r.name}}</option>}
+            </select></label>
+          }
+        </div>
+      }
+      @if(tab!=='stats'&&tab!=='report'){<button class="btn btn-secondary" (click)="prepare()">Preparar propuesta</button>}
+    </article>
+  }
+  @if(proposal;as p){
+    <article class="panel card">
+      <h2>Revisá antes de aplicar</h2>
+      <strong>{{p.kind==='today'?'Solo hoy, series pendientes':p.kind==='future'?'Próximas sesiones':p.kind==='week'?'Semana fija':'Secuencia de varias semanas'}}</strong>
+      <details><summary>Antes</summary><p class="compare">{{p.before}}</p></details>
+      <strong>Propuesta</strong><p class="compare">{{p.detail}}</p>
+      @if(p.kind==='future'){<p class="muted">Se actualiza el objetivo de la rutina. Al entrenar, revisá la carga sugerida junto a la última que registraste.</p>}
+      @if(p.routine;as r){
+        @for(ex of r.exercises;track ex.exerciseId){
+          <strong>{{title(ex.exerciseId)}}</strong>
+          <div class="fields">
+            <label class="field">Series<input type="number" min="1" max="30" [(ngModel)]="ex.sets" (change)="changed.emit()"></label>
+            @if(ex.durationSeconds){<label class="field">Segundos<input type="number" [(ngModel)]="ex.durationSeconds" (change)="changed.emit()"></label>}
+            @else {<label class="field">Reps<input type="number" [(ngModel)]="ex.reps" (change)="changed.emit()"></label>
+              <label class="field">Kg<input type="number" min="0" [(ngModel)]="ex.weight" (change)="changed.emit()"></label>}
+            <label class="field">Descanso (s)<input type="number" [(ngModel)]="ex.restSeconds" (change)="changed.emit()"></label>
+          </div>
+        }
+        <p>Duración estimada de la rutina · {{duration(r)}} min</p>
+      }
+      <label class="field">Motivo opcional<input [(ngModel)]="reason" maxlength="140"></label>
+      <div class="tools"><button class="btn btn-primary" (click)="decide(true)">Aplicar propuesta</button><button class="btn btn-secondary" (click)="decide(false)">Rechazar</button></div>
+    </article>
+  }
+  @if(status){<p role="status">{{status}}</p>}
+  @if(canUndo){<button class="link" (click)="revert()">Deshacer cambio del plan</button>}
+  @if(log.length){<details><summary>Decisiones recientes</summary>@for(x of log;track x.id){<details><summary>{{x.date}} · {{x.state}} {{x.reason}}</summary><p class="compare">{{x.detail}}</p></details>}</details>}
+</details>

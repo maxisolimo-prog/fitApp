@@ -8,6 +8,7 @@ import { config } from './config.ts';
 import { loadState, saveState } from './state-repo.ts';
 import { answerProgressQuestion, coachConfig, coachEnabled, generateCoachRoutine, hasClinicalRequest, parseCoachRequest, parseProgressQuestion, type CoachConfig } from './ai-coach.ts';
 import { loadCoachUsage, reserveCoachUsage } from './coach-usage.ts';
+import { coachDesk } from './coach-desk.ts';
 import { passwordResetDelivery, resetPassword, sendPasswordReset, type PasswordResetDelivery } from './password-reset.ts';
 import { createAccount, duplicateAccount, normalizedEmail } from './accounts.ts';
 import { googleAuthRoutes, googleOAuth, type GoogleOAuth } from './google-auth.ts';
@@ -31,6 +32,7 @@ const handle = (fn: (req: AuthedRequest, res: Response) => Promise<void>) => (re
 export interface AppOptions {
   coach?: CoachConfig;
   coachFetch?: typeof fetch;
+  reviewedRules?: boolean;
   resetDelivery?: PasswordResetDelivery;
   google?: GoogleOAuth | null;
   /** Multiplies every rate limit; tests that create many accounts raise it. */
@@ -56,6 +58,7 @@ export function createApp(pool: Pool, options: AppOptions = {}) {
   });
   // Only the state snapshot may be large; everything else is a few fields.
   app.use('/api/state', express.json({ limit: config.maxStateBytes }));
+  app.use('/api/coach/desk/memory',express.json({limit:'96kb'}));
   app.use(express.json({ limit: '16kb' }));
 
   const auth = requireAuth(pool);
@@ -76,6 +79,7 @@ export function createApp(pool: Pool, options: AppOptions = {}) {
   app.use('/api/auth/google', googleAuthRoutes(pool, options.google === undefined ? googleOAuth() : options.google, scale));
   app.use('/api/training', trainingTeamRoutes(pool, scale));
   app.use('/api', activityRoutes(pool, ai, scale));
+  app.use('/api/coach/desk',coachDesk(pool,ai,options.coachFetch,scale,options.reviewedRules===true));
 
   app.get('/api/coach/status', (req,res) => {
     res.json({enabled:coachEnabled(ai,String(req.query['brand']??'')),requiresAccount:true});

@@ -1,6 +1,12 @@
 # Coach con IA (B-26)
 
-**Gemini conectado en FitApp.** Clave privada disponible en entorno/API, modelo `gemini-3.5-flash-lite`, límite inicial de 20 solicitudes mensuales y cuenta obligatoria. Se verificó una propuesta real con un pedido sintético. No se habilitó facturación ni se modificó el plan de Google; el contador de FitApp limita solicitudes, no certifica que la cuenta del proveedor sea gratuita.
+**Estado de producción al 12 de diciembre de 2026**
+
+FitBox está en modo local. Consultá la [matriz de pruebas y configuración](FITBOX-COACH-QA.md) para distinguir la simulación de la disponibilidad real.
+
+## Prueba histórica de B-26
+
+ Clave privada disponible en entorno/API, modelo `gemini-3.5-flash-lite`, límite inicial de 20 solicitudes mensuales y cuenta obligatoria. Se verificó una propuesta real con un pedido sintético. No se habilitó facturación ni se modificó el plan de Google; el contador de FitApp limita solicitudes, no certifica que la cuenta del proveedor sea gratuita.
 
 El editor permite escribir un pedido, ver una propuesta y aplicarla al borrador antes de guardar. Conserva el mecanismo de volver a la lista anterior. Sin disponibilidad o conexión, la propuesta guiada existente sigue funcionando.
 

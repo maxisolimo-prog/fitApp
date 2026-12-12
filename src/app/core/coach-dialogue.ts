@@ -1,4 +1,5 @@
 import type { Exercise, Routine, Workout, WorkoutSet } from './models';
+import { warm } from './coach-engine';
 import { normalizeProgressNumbers } from './progress-speech-numbers';
 import { normalizeSearch } from './routine-library';
 import { localDate, validSetValues } from './workout-utils';
@@ -124,7 +125,7 @@ export function trainingInsight(input:InsightInput):string {
   const focus=exercise?.id??(today?next?.exerciseId??planned?.exerciseId:undefined)??done.at(-1)?.exerciseId??history[0]?.sets.find(s=>s.completed)?.exerciseId;
   if(!focus)return [...lines,'Todavía no tengo series para comparar. Decime el ejercicio que hiciste y con cuántos kilos.'].join(' ');
   const records=history.flatMap(w=>{
-    const sets=w.sets.filter(s=>s.completed&&s.exerciseId===focus);
+    const sets=w.sets.filter(s=>s.completed&&!warm(s)&&s.exerciseId===focus);
     return sets.length?[{w,sets}]:[];
   });
   const recent=records[0];

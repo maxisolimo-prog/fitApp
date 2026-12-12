@@ -76,13 +76,14 @@ export async function answerProgressQuestion(input: ProgressQuestion, config: Co
   return answer;
 }
 
-async function requestCoach(config: CoachConfig, fetcher: typeof fetch, system: string, user: string, tokens: number, schema?: object): Promise<string> {
+export async function requestCoach(config: CoachConfig, fetcher: typeof fetch, system: string, user: string, tokens: number, schema?: object, signal?:AbortSignal): Promise<string> {
   const native=config.endpoint.endsWith(':generateContent');
   const payload=native?{systemInstruction:{parts:[{text:system}]},contents:[{role:'user',parts:[{text:user}]}],generationConfig:{maxOutputTokens:tokens,...(schema ? {responseMimeType:'application/json',responseJsonSchema:schema} : {})}}
     :{model:config.model,max_tokens:tokens,...(schema ? {response_format:{type:'json_schema',json_schema:{name:'fitapp_routine',strict:true,schema}}} : {}),messages:[{role:'system',content:system},{role:'user',content:user}]};
   const headers:Record<string,string>={'Content-Type':'application/json'};
   if(native)headers['x-goog-api-key']=config.apiKey;else headers['Authorization']='Bearer '+config.apiKey;
-  const response=await fetcher(config.endpoint.replace('{model}',encodeURIComponent(config.model)),{method:'POST',headers,signal:AbortSignal.timeout(25000),body:JSON.stringify(payload)});
+  const timeout=AbortSignal.timeout(25000);
+  const response=await fetcher(config.endpoint.replace('{model}',encodeURIComponent(config.model)),{method:'POST',headers,signal:signal?AbortSignal.any([timeout,signal]):timeout,body:JSON.stringify(payload)});
   if(!response.ok)throw Error('provider');
   const text=await response.text();if(text.length>100000)throw Error('response-size');
   const data=JSON.parse(text);

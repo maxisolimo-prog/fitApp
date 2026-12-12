@@ -1,3 +1,4 @@
+import {warm} from './core/coach-engine';
 import { Component, computed, effect, inject, signal, untracked, viewChild, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -187,8 +188,8 @@ export class AppComponent implements OnDestroy {
     const ids = [...new Set([...this.store.favoriteExerciseIds(), ...sessions.flatMap(w => w.sets.map(s=>s.exerciseId))])];
     const exercises = ids.flatMap(id => {
       const values = sessions.flatMap(w => {
-        const sets = w.sets.filter(s => s.exerciseId === id && s.durationSeconds === undefined);
-        return sets.length ? [Math.max(...sets.map(s => s.weight))] : [];
+        const sets = w.sets.filter(s => s.exerciseId === id && s.completed && !warm(s) && s.durationSeconds === undefined);
+        return sets.length ? [(id==='assisted-pull-up'?Math.min:Math.max)(...sets.map(s => s.weight))] : [];
       });
       return values.length ? [{ exercise:this.exercise(id), first:values.at(-1)!, last:values[0], count:values.length }] : [];
     });

@@ -988,7 +988,7 @@
               @if (trends.latest !== undefined && trends.change === undefined) { <p class="muted small">Sumá otra medición en una fecha distinta para ver el cambio.</p> }
               @for (item of trends.exercises; track item.exercise.id) {
                 <button type="button" #trend class="trend" (click)="openExerciseSheet(item.exercise, 'history', trend, 'progress')">
-                  <span>{{item.exercise.name}}<small>{{ isBodyweight(item.exercise.equipment) ? 'Lastre máximo' : 'Carga máxima' }} por sesión</small></span>
+                  <span>{{item.exercise.name}}<small>{{ item.exercise.id==='assisted-pull-up' ? 'Menor asistencia' : isBodyweight(item.exercise.equipment) ? 'Lastre máximo' : 'Carga máxima' }} por sesión</small></span>
                   <strong>{{ item.count > 1 ? fmt(item.first) + ' → ' : '' }}{{ fmt(item.last) }} kg</strong><app-icon name="chevron"/>
                 </button>
               } @empty { <p class="muted small">Registrá series con repeticiones para comparar tus cargas. Tus favoritos aparecen primero.</p> }

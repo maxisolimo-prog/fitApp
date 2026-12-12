@@ -1,5 +1,6 @@
 import { Component, EventEmitter, Output, computed, effect, inject, input, linkedSignal, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
+import { evidence, warm } from '../core/coach-engine';
 import type { Exercise, WorkoutSet } from '../core/models';
 import { muscleSentence } from '../core/muscles';
 import { isBodyweight, loadHint } from '../load-hint';
@@ -95,6 +96,11 @@ interface ExerciseSession {
           </label>
         </div>
 
+        <details class="coach-stats">
+          <summary>¿Cómo vengo en {{exercise().name}}?</summary>
+          <p style="white-space:pre-line">{{analysis().text}}</p>
+          <button type="button" class="inline-action" (click)="selectTab('history')">Ver series del historial</button>
+        </details>
         @if (sessions().length) {
           <div class="record-line" aria-live="polite">
             <div><span class="record-label">{{ bestLabel() }}</span><p><strong>{{ formatNumber(bestValue()) }}</strong> <span>{{ unit() }}</span></p></div>
@@ -147,7 +153,7 @@ interface ExerciseSession {
       <section class="tab-panel history-panel" role="tabpanel" [id]="prefix() + '-panel-history'"
         [attr.aria-labelledby]="prefix() + '-tab-history'" [hidden]="activeTab() !== 'history'" tabindex="0">
         <div class="panel-heading"><span class="section-kicker">CADA SERIE CUENTA</span><h3>Tu historial</h3><p>Las series completadas de este ejercicio, en un solo lugar.@if (bodyweight()) { El lastre es el peso extra que agregaste. } @else if (loadHint(); as hint) { Los kg se anotan {{ hint }}. }</p></div>
-        @if (sessions().length) {
+        @if (allSessions().length) {
           <div class="exercise-history-list">
             @for (session of newestSessions(); track session.id; let first = $first) {
               <details class="history-session" [open]="first">
@@ -209,7 +215,7 @@ interface ExerciseSession {
     .inline-action{display:inline-flex;align-items:center;gap:16px;background:none;border:0;padding:10px 0;color:var(--detail-accent);font-size:13px;font-weight:600;text-decoration:none}.inline-action:hover{color:var(--detail-text)}.inline-action>span{font-size:18px}
     .progress-panel{padding-bottom:24px}.progress-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:22px}h3{font-size:20px;letter-spacing:-.025em;font-weight:600;margin:3px 0 0;line-height:1.3}
     .metric-field{position:relative;display:block;flex-shrink:0}.metric-field select{appearance:none;-webkit-appearance:none;border:1px solid var(--detail-line);border-radius:7px;background:var(--detail-bg);color:var(--detail-text);padding:11px 35px 11px 12px;font-size:12px;min-height:42px;cursor:pointer}.metric-field select:hover{border-color:var(--detail-muted)}.metric-field>svg{position:absolute;pointer-events:none;right:11px;top:14px;width:14px;height:14px;color:var(--detail-muted)}.metric-field option{background:var(--detail-bg)}
-    .record-line{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:14px}.record-label{color:var(--detail-muted);font-size:11px}.record-line p{margin:5px 0 0;line-height:1.2}.record-line p strong{font-size:36px;letter-spacing:-.045em;font-weight:580;font-variant-numeric:tabular-nums}.record-line p>span{color:var(--detail-muted);font-size:14px}.session-count{color:var(--detail-muted);font-size:11px;text-align:right;line-height:1.6;padding-bottom:4px}
+    .coach-stats{margin-bottom:14px;font-size:14px;line-height:1.6}.coach-stats summary{padding:12px 0;cursor:pointer;font-weight:600}.record-line{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:14px}.record-label{color:var(--detail-muted);font-size:11px}.record-line p{margin:5px 0 0;line-height:1.2}.record-line p strong{font-size:36px;letter-spacing:-.045em;font-weight:580;font-variant-numeric:tabular-nums}.record-line p>span{color:var(--detail-muted);font-size:14px}.session-count{color:var(--detail-muted);font-size:11px;text-align:right;line-height:1.6;padding-bottom:4px}
     .chart-container{width:100%;margin-top:8px}.progress-chart{display:block;width:100%;height:auto;overflow:visible}.chart-grid{stroke:var(--detail-line);stroke-width:1;stroke-dasharray:3 5}.axis-text{font-family:inherit;font-size:10px;fill:var(--detail-muted)}.chart-line{fill:none;stroke:var(--detail-accent);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}.chart-point{fill:var(--detail-bg);stroke:var(--detail-accent);stroke-width:2}
     .chart-footer{display:flex;justify-content:space-between;gap:16px;color:var(--detail-muted);font-size:10px;line-height:1.6;margin:7px 0 17px}.chart-footer>span:last-child{text-align:right}
     .chart-data{margin:0 0 8px}.chart-data summary{display:list-item;color:var(--detail-muted);cursor:pointer;font-size:11px;padding:9px 0;min-height:38px}.chart-data summary:hover{color:var(--detail-text)}.chart-data table{margin-top:8px}
@@ -261,15 +267,20 @@ export class ExerciseDetailComponent {
   readonly primaryNames = computed(() => muscleSentence(this.exercise().primaryMuscles));
   readonly secondaryNames = computed(() => muscleSentence(this.exercise().secondaryMuscles));
   readonly prefix = computed(() => `exercise-detail-${this.exercise().id}`);
-  readonly sessions = computed<ExerciseSession[]>(() => this.store.history()
+  readonly analysis = computed(()=>evidence(this.store.history(),this.exercise()));
+  readonly assisted = computed(()=>this.exercise().id==='assisted-pull-up');
+  readonly sessions = computed(()=>this.allSessions().filter(x=>x.sets.some(s=>!warm(s))));
+  readonly allSessions = computed<ExerciseSession[]>(() => this.store.history()
+    .filter(w=>w.finishedAt && Date.parse(w.finishedAt)<=Date.now())
     .map((workout) => {
       const sets = workout.sets.filter((set) => set.exerciseId === this.exercise().id && set.completed);
+      const effective=sets.filter(s=>!warm(s));
       return {
         id: workout.id, date: workout.finishedAt ?? workout.startedAt, routineName: workout.routineName, sets,
-        weight: sets.reduce((highest, set) => Math.max(highest, set.weight), 0),
+        weight: this.assisted()&&effective.length?Math.min(...effective.map(s=>s.weight)):effective.reduce((highest, set) => Math.max(highest, set.weight), 0),
         volume: workoutVolume({ sets }),
         duration: sets.reduce((total, set) => total + (set.durationSeconds ?? 0), 0) / 60,
-        reps: sets.reduce((total, set) => total + set.reps, 0),
+        reps: effective.reduce((total, set) => total + set.reps, 0),
       };
     })
     .filter((session) => session.sets.length > 0)
@@ -279,20 +290,20 @@ export class ExerciseDetailComponent {
     if (this.exercise().tracking === 'duration') return 'duration';
     return this.bodyweight() && !this.hasRecordedLastre() ? 'reps' : 'weight';
   });
-  readonly metricOptions = computed<Metric[]>(() => this.exercise().tracking === 'duration' ? ['duration']
+  readonly metricOptions = computed<Metric[]>(() => this.assisted()?['weight','reps']:this.exercise().tracking === 'duration' ? ['duration']
     : this.bodyweight() ? ['reps', 'weight', 'volume', 'duration'] : ['weight', 'volume', 'reps', 'duration']);
   readonly metricLabels = computed(() => ({
-    weight: this.bodyweight() ? 'Mayor lastre' : 'Mayor peso',
+    weight: this.assisted() ? 'Menor asistencia' : this.bodyweight() ? 'Mayor lastre' : 'Mayor peso',
     volume: this.bodyweight() ? 'Volumen con lastre' : 'Volumen',
     reps: 'Repeticiones', duration: 'Tiempo',
   }));
-  readonly newestSessions = computed(() => [...this.sessions()].reverse());
+  readonly newestSessions = computed(() => [...this.allSessions()].reverse());
   readonly recentSessions = computed(() => this.sessions().slice(-12));
   readonly metricLabel = computed(() => this.metricLabels()[this.metric()]);
   readonly bestLabel = computed(() => ({ weight: `${this.metricLabels().weight} registrado`, volume: `Mayor ${this.metricLabels().volume.toLowerCase()} en una sesión`, reps: 'Más repeticiones en una sesión', duration: 'Mayor tiempo registrado en una sesión' })[this.metric()]);
   readonly unit = computed(() => this.metric() === 'duration' ? 'min' : this.metric() === 'reps' ? 'reps' : 'kg');
-  readonly metricExplanation = computed(() => ({ weight: this.bodyweight() ? 'Lastre máximo por sesión' : 'Carga máxima por sesión', volume: `${this.bodyweight() ? 'Lastre' : 'Peso'} × repeticiones completadas`, reps: 'Total de repeticiones completadas', duration: 'Duración registrada, no tiempo entre series' })[this.metric()]);
-  readonly bestValue = computed(() => this.sessions().reduce((best, session) => Math.max(best, session[this.metric()]), 0));
+  readonly metricExplanation = computed(() => ({ weight: this.assisted() ? 'Menor asistencia por sesión' : this.bodyweight() ? 'Lastre máximo por sesión' : 'Carga máxima por sesión', volume: `${this.bodyweight() ? 'Lastre' : 'Peso'} × repeticiones completadas`, reps: 'Total de repeticiones completadas', duration: 'Duración registrada, no tiempo entre series' })[this.metric()]);
+  readonly bestValue = computed(() => this.assisted()&&this.metric()==='weight'&&this.sessions().length?Math.min(...this.sessions().map(s=>s.weight)):this.sessions().reduce((best, session) => Math.max(best, session[this.metric()]), 0));
   readonly chartMaximum = computed(() => {
     const maximum = this.recentSessions().reduce((best, session) => Math.max(best, session[this.metric()]), 0);
     if (!maximum) return 1;

@@ -367,6 +367,11 @@ export class SyncService {
   }
 
   private reset(message: string | null): void {
+    const previous=this.account();
+    if(previous&&typeof localStorage!=='undefined'){
+      try{for(const brand of ['fitapp','qivox','fitnessgroup'])localStorage.removeItem('fitbox-chat-v1:'+brand+':'+previous);}
+      catch{ /* El navegador puede impedir acceso al almacenamiento. */ }
+    }
     this.refreshAccount();
     this.conflict.set(null);
     this.status.set('local');

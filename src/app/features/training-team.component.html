@@ -208,6 +208,7 @@
       </div>
 
       @if (tab() === 'students') {
+        @if(data.students.length){<app-coach-board [team]="data" [teacher]="true" />}
         @if (inviteOpen()) {
           <form class="card invite-card" #inviteForm="ngForm" (ngSubmit)="inviteForm.valid && createInvite()">
             <h2>Invitá a un alumno</h2>
@@ -284,6 +285,7 @@
           }
         </div>
       } @else {
+        @if(data.trainers.length){<app-coach-board [team]="data" [teacher]="false" />}
         <div class="team-card-grid">
           @for (trainer of data.trainers; track trainer.id) {
             <article class="card person-card">

@@ -566,18 +566,19 @@ export class WorkoutStore {
   }
 
   /** Add performed reps as one change; already-completed sets are never overwritten. */
-  recordExerciseSets(exerciseId: string, reps: readonly number[], weight?: number): boolean {
+  recordExerciseSets(exerciseId: string, reps: readonly number[], weight?: number, seconds?:number, warm=false): boolean {
     if (this.frozen) return this.fail(NEWER_VERSION);
     const exercise = this.exercises().find(entry => entry.id === exerciseId);
-    if (!exercise || exercise.tracking === 'duration' || !reps.length || reps.length > 30
-      || reps.some(value => !validSetValues(value, weight ?? 0))) return this.fail('Revisá el ejercicio, las repeticiones y la carga.');
+    if (!exercise || !reps.length || reps.length > 30 || (exercise.tracking === 'duration'
+      ? !Number.isInteger(seconds)||!seconds||seconds<1||seconds>36000||reps.some(r=>r!==0)||!!weight
+      : seconds!==undefined||reps.some(value => !validSetValues(value, weight ?? 0)))) return this.fail('Revisá el ejercicio, las repeticiones y la carga.');
 
     const now = new Date().toISOString();
     const workout = this.activeWorkout() ?? {
       id: this.id('workout'), routineId: 'chat-workout', routineName: 'Entrenamiento por chat', startedAt: now, finishedAt: null, sets: [],
     };
     const forExercise = workout.sets.filter(set => set.exerciseId === exerciseId);
-    if (forExercise.some(set => set.durationSeconds !== undefined)) return this.fail('Este ejercicio se registra por tiempo en la sesión.');
+    if (forExercise.some(set => (set.durationSeconds !== undefined)!==(seconds!==undefined))) return this.fail('La unidad de la sesión cambió.');
     const pending = forExercise.filter(set => !set.completed).length;
     const additional = Math.max(reps.length - pending, 0);
     let number = Math.max(0, ...forExercise.map(set => set.setNumber));
@@ -591,15 +592,32 @@ export class WorkoutStore {
       if (set.exerciseId !== exerciseId) return set;
       last = position;
       if (set.completed || index >= reps.length) return set;
-      return orderedSet({ ...set, reps: reps[index++], weight: weight ?? set.weight }, true, now, set.note);
+      return orderedSet({ ...set, reps: reps[index++], weight: weight ?? set.weight, durationSeconds:seconds }, true, now, warm?cleanSetNote(['Calentamiento',set.note].filter(Boolean).join(' · ')):set.note);
     });
     const extra = reps.slice(index).map(value => orderedSet({
       exerciseId, exerciseName: exercise.name, setNumber: ++number, reps: value, weight: weight ?? 0, completed: true,
-    }, true, now, undefined));
+      durationSeconds:seconds,
+    }, true, now, warm?'Calentamiento':undefined));
     sets.splice(last < 0 ? sets.length : last + 1, 0, ...extra);
-    this.activeWorkout.set({ ...workout, sets });
-    this.persist();
-    return true;
+    return this.coachChange({activeWorkout:{...workout,sets}});
+  }
+
+  /** Commit only the fields visible in the preview. A failed device write rolls back the entire edit. */
+  coachChange(patch:Partial<Pick<FitAppState,'activeWorkout'|'routines'|'weeklyPlan'|'program'|'weights'|'profile'>>):boolean {
+    if(this.frozen)return this.fail(NEWER_VERSION);
+    const before=this.state(),meta=this.sync;
+    const candidate=validateState({...before,...patch});
+    if(!candidate)return this.fail('La propuesta no es compatible con tus datos actuales.');
+    if(patch.weeklyPlan)this.replaceWeek(candidate.weeklyPlan);
+    if(patch.routines)this.routines.set(candidate.routines);
+    if('activeWorkout' in patch)this.activeWorkout.set(candidate.activeWorkout);
+    if('program' in patch)this.program.set(candidate.program??null);
+    if(patch.weights)this.weights.set(candidate.weights);
+    if(patch.profile)this.profile.set(candidate.profile);
+    this.persist(true,true);
+    if(!this.storageError())return true;
+    this.applyState(before);this.sync=meta;
+    return this.fail('No se pudo guardar en este dispositivo. Conservamos el borrador.');
   }
 
   exportJson(): string {

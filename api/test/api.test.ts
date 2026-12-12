@@ -40,7 +40,7 @@ before(async () => {
   }
   await migrate(pool);
   server = createApp(pool, {
-    limitScale: 100,
+    limitScale: 100, coach:{apiKey:'',model:'',endpoint:'',brands:[],monthlyLimit:0},
     resetDelivery: {
       origins: new Set([resetOrigin]),
       async send(address, link) { recoveryInbox.set(address, [...(recoveryInbox.get(address) ?? []), link]); },
@@ -874,4 +874,97 @@ test('the template upgrade preserves a saved library, its similarly named routin
   assert.deepEqual(saved.state.weeklyPlan, state.weeklyPlan);
   assert.deepEqual(saved.state.schedule, state.schedule);
   assert.deepEqual(saved.state.history, state.history);
+});
+
+test('B-79/84/86/87 · aislamiento, memoria, decisión, duplicado, concurrencia y revocación',async t=>{
+  async function register(){
+    const client=new Client(),address=email();
+    assert.equal((await client.call('POST','/api/auth/register',{email:address,password:'qa-desk-test'})).status,201);
+    const [rows]=await pool.query('SELECT id FROM users WHERE email=?',[address]);
+    return {client,id:(rows as {id:number}[])[0].id};
+  }
+  const {client:s,id:student}=await register(),{client:p,id:trainer}=await register(),{client:other}=await register();
+  const h={'X-FitBox-Brand':'fitapp'},prefix='/api/coach/desk/';
+  const desk=(c:Client,m:string,path:string,body?:unknown)=>c.call(m,prefix+path,body,h);
+  assert.equal((await desk(new Client(),'GET','memory')).status,401);
+  assert.equal((await s.call('GET',prefix+'memory',undefined,{'X-FitBox-Brand':'other'})).status,403);
+  assert.equal((await desk(s,'GET','mode')).data.mode,'local');
+  assert.equal((await desk(s,'POST','interpret',{prompt:'mi semana'})).status,503);
+  const content={messages:[{from:'user',text:'privado'}]};
+  assert.equal((await desk(s,'PUT','memory',{version:0,content})).data.version,1);
+  assert.equal((await desk(s,'PUT','memory',{version:0,content:null})).status,409);
+  assert.equal((await desk(p,'GET','memory')).data.content,null);
+  assert.deepEqual((await desk(s,'GET','memory')).data.content,content);
+  assert.equal((await desk(s,'PUT','memory',{version:1,content:null})).data.version,2);
+  const assignment='a'.repeat(32),routineId='asignada-'+assignment+'-1',exerciseId='bench-press';
+  await pool.execute('INSERT INTO training_links(trainer_id,student_id,created_at) VALUES(?,?,UTC_TIMESTAMP(3))',[trainer,student]);
+  await pool.execute("INSERT INTO training_assignments(id,trainer_id,student_id,title,definition,created_at,accepted_at) VALUES(?,?,?,'Demo','{}',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))",[assignment,trainer,student]);
+  const state=sampleState();
+  state.profile.focus='fuerza';
+  const r={...state.routines[0],id:routineId,custom:true,name:'Demo',exercises:[{exerciseId,sets:1,reps:8,weight:20,restSeconds:60}]};
+  state.routines.push(r);
+  state.history=[1,2].map(n=>{
+    const w=buildWorkout(r,'demo-'+n,new Date(Date.now()-n*86400000-60000).toISOString());
+    w.sets[0].completed=true;w.sets[0].note='privado';
+    return completeWorkout(w,new Date(Date.now()-n*86400000).toISOString())!;
+  });
+  const put=await s.call('PUT','/api/state',{baseRevision:0,state});
+  assert.equal(put.status,200,JSON.stringify(put.data?.error));
+  assert.equal((await desk(p,'POST','feedback',{workoutId:'demo-1',effort:'facil'})).status,409);
+  assert.equal((await desk(s,'POST','feedback',{workoutId:'demo-1',effort:'facil'})).status,204);
+  const group=(await desk(p,'GET','team')).data.groups[0];
+  assert.doesNotMatch(JSON.stringify(group),/privado|68\.5|María/);
+  assert.equal(group.metrics[0].ids.length,2);
+  assert.deepEqual((await desk(other,'GET','team')).data.groups,[]);
+  const a={trainer,student,routineId,exerciseId,id:'b'.repeat(32),revision:1,version:0,action:'propose',after:21};
+  const decide=(c:Client,args:object)=>desk(c,'POST','decision',{...a,...args});
+  assert.equal((await decide(other,{})).status,403);
+  assert.equal((await decide(s,{revision:0})).status,409);
+  assert.equal((await decide(s,{auto:true})).data.state,'pending');
+  assert.equal((await decide(s,{version:1,action:'approve'})).status,403);
+  assert.equal((await decide(p,{version:1,action:'defer'})).data.state,'deferred');
+  assert.equal((await decide(p,{version:2,action:'edit',after:20.5})).data.state,'approved');
+  const accept={version:3,action:'accept'};
+  const pair=await Promise.all([decide(s,accept),decide(s,accept)]);
+  assert.equal(pair.filter(r=>r.data.duplicate).length,1);
+  const read=async()=> (await s.call('GET','/api/state')).data;
+  const saved=await read();
+  assert.equal(saved.revision,2);
+  assert.equal(saved.state.routines.find((x:any)=>x.id===routineId).exercises[0].weight,20.5);
+  assert.equal(saved.state.history[0].sets[0].weight,20);
+  assert.equal((await decide(s,{version:4,action:'undo',revision:2})).data.state,'undone');
+  assert.equal((await read()).state.routines.find((x:any)=>x.id===routineId).exercises[0].weight,20);
+
+  let sent='',calls=0;
+  const coach={apiKey:'fake',model:'test',endpoint:'https://example.invalid/models/{model}:generateContent',monthlyLimit:1000,brands:['fitapp']};
+  const ai=createApp(pool,{coach,reviewedRules:true,coachFetch:async(_url,init)=>{
+    calls++;sent=String(init?.body);
+    const text=JSON.stringify({action:calls===1?'history':'write',exerciseId});
+    return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text}]}}]});
+  }}).listen(0,'127.0.0.1');
+  await new Promise(resolve=>ai.once('listening',resolve));
+  t.after(()=>{ai.close();});
+  const post=(c:Client,path:string,body:object)=>fetch('http://127.0.0.1:'+(ai.address() as AddressInfo).port+prefix+path,
+    {method:'POST',headers:{Cookie:c.cookie,'Content-Type':'application/json',...h},body:JSON.stringify(body)});
+  const prompt='Cómo vengo en banca';
+  assert.equal((await post(p,'interpret',{prompt,studentId:student})).status,403);
+  const answer=await post(s,'interpret',{prompt});
+  assert.equal(answer.status,200);
+  assert.match((await answer.json() as {facts:string}).facts,/20 kg/);
+  assert.doesNotMatch(sent,/privado|María|68\.5|example.com/);
+  assert.equal((await post(s,'interpret',{prompt})).status,502);
+  coach.monthlyLimit=1;
+  assert.equal((await post(s,'interpret',{prompt})).status,429);
+  assert.equal(calls,2);
+  const policy={...a,action:'policy',mode:'auto',min:18,max:21,step:1,until:new Date(Date.now()+86400000).toISOString().slice(0,10),revision:3};
+  assert.equal((await decide(p,policy)).status,403);
+  assert.equal((await post(p,'decision',policy)).status,200);
+  const change={...a,id:'c'.repeat(32),auto:true,policyVersion:1,revision:3};
+  assert.equal((await (await post(s,'decision',{...change,id:'d'.repeat(32),after:22})).json() as {state:string}).state,'pending');
+  assert.equal((await (await post(s,'decision',change)).json() as {state:string}).state,'applied');
+  assert.equal((await post(p,'decision',{...policy,mode:'suggest',version:1,revision:4})).status,200);
+  assert.equal((await (await post(s,'decision',{...change,id:'e'.repeat(32),after:20,revision:4})).json() as {state:string}).state,'pending');
+  await pool.execute('DELETE FROM training_links WHERE trainer_id=? AND student_id=?',[trainer,student]);
+  assert.equal((await decide(p,{revision:4})).status,403);
+  assert.deepEqual((await desk(p,'GET','team')).data.groups,[]);
 });

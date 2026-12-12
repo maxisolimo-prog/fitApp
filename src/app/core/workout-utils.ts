@@ -1,3 +1,4 @@
+import {warm} from './coach-engine';
 import type {
   FitnessLevel, Profile, Routine, RoutineCategory, ScheduledWorkout, TrainingFocus, TrainingPlace, WeeklyPlan,
   WeightRecord, Workout, WorkoutSet, TrainingProgram, PreviousWeek,
@@ -84,7 +85,7 @@ export function weekDates(value = new Date()): string[] {
 }
 
 export function workoutVolume(workout: Pick<Workout, 'sets'>): number {
-  return workout.sets.reduce((total, set) => total + (set.completed && set.durationSeconds === undefined ? set.reps * set.weight : 0), 0);
+  return workout.sets.reduce((total, set) => total + (set.completed && !warm(set) && set.exerciseId!=='assisted-pull-up' && set.durationSeconds === undefined ? set.reps * set.weight : 0), 0);
 }
 
 export function formatDuration(seconds: number): string {
@@ -398,7 +399,7 @@ export function removeRoutine(state: FitAppState, id: string, today = localDate(
  */
 export function lastSetsFor(history: Workout[], exerciseId: string): WorkoutSet[] {
   for (const workout of history) {
-    const sets = workout.sets.filter((set) => set.exerciseId === exerciseId && set.completed);
+    const sets = workout.sets.filter((set) => set.exerciseId === exerciseId && set.completed && !warm(set));
     if (sets.length) return sets;
   }
   return [];
@@ -519,10 +520,11 @@ export interface PersonalRecord {
 export function personalRecords(workout: Workout, earlier: Workout[]): PersonalRecord[] {
   const records: PersonalRecord[] = [];
   for (const exerciseId of new Set(workout.sets.map((set) => set.exerciseId))) {
-    const best = workout.sets.filter((set) => set.exerciseId === exerciseId && set.completed && set.durationSeconds === undefined && set.weight > 0)
+    if(exerciseId==='assisted-pull-up')continue;
+    const best = workout.sets.filter((set) => set.exerciseId === exerciseId && set.completed && !warm(set) && set.durationSeconds === undefined && set.weight > 0)
       .reduce<WorkoutSet | null>((top, set) => !top || set.weight > top.weight || (set.weight === top.weight && set.reps > top.reps) ? set : top, null);
     if (!best) continue;
-    const previous = earlier.flatMap((w) => w.sets).filter((set) => set.exerciseId === exerciseId && set.completed)
+    const previous = earlier.flatMap((w) => w.sets).filter((set) => set.exerciseId === exerciseId && set.completed && !warm(set) && !set.durationSeconds)
       .reduce((top, set) => Math.max(top, set.weight), 0);
     if (previous > 0 && best.weight > previous) {
       records.push({ exerciseId, exerciseName: best.exerciseName, weight: best.weight, reps: best.reps, previous });
