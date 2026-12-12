@@ -3,9 +3,10 @@ import { FormsModule } from '@angular/forms';
 import { BRAND } from '../brands/brand.token';
 import type { Workout } from '../core/models';
 import { correctProgressDictation, parseProgressMessage, type PendingSeries } from '../core/progress-chat';
+import { coachTurn, draftPrompt, trainingInsight, type Dialogue, type DraftSet } from '../core/coach-dialogue';
 import { SyncService } from '../core/sync.service';
 import { WorkoutStore } from '../core/workout-store';
-import { localDate } from '../core/workout-utils';
+import { localDate, plannedRoutineId } from '../core/workout-utils';
 import { IconComponent } from '../icon.component';
 
 interface ChatLine {
@@ -41,7 +42,8 @@ const dictationError = 'El dictado no está disponible en este momento. Probá e
       <button type="button" class="back" (click)="closed.emit()"><app-icon name="left" />Mi progreso</button>
       <header class="page-head">
         <h1 id="progress-chat-title" tabindex="-1">Coach IA</h1>
-        <p class="lead">Contame qué entrenaste o cuánto pesás. Tus registros se suman a Mi progreso.</p>
+        <p class="lead">Consultá tu historial, revisá tu plan o registrá una serie.</p>
+        @if (!aiEnabled()) { <p class="small muted">Modo local · Uso tus registros de FitBox en este dispositivo.</p> }
       </header>
 
       <div class="card chat" aria-labelledby="progress-chat-title">
@@ -58,7 +60,7 @@ const dictationError = 'El dictado no está disponible en este momento. Probá e
           @if (!messages().length) {
             <div class="chat-welcome">
               <app-icon name="chat" />
-              <p>¿Qué querés registrar hoy?</p>
+              <p>¿En qué te ayudo hoy?</p>
               <div class="actions">
                 @for (example of examples; track example) {
                   <button type="button" class="btn btn-secondary" (click)="fill(example)">{{ example }}</button>
@@ -84,6 +86,17 @@ const dictationError = 'El dictado no está disponible en este momento. Probá e
           @if (waiting()) { <p class="small muted">El coach está respondiendo…</p> }
         </div>
 
+        @if (dialogue.draft; as draft) {
+          <div class="chat-session">
+            <span class="small">Pendiente · {{draft.exercise.name}}</span>
+            <div class="actions">
+              <button type="button" class="btn btn-secondary" (click)="answer('Cancelá')">Cancelar</button>
+              @if (draft.reps && draft.weight!==undefined && !draft.needsTotal) {
+                <button type="button" class="btn btn-primary" (click)="answer('Sí')">Confirmar serie</button>
+              }
+            </div>
+          </div>
+        }
         <form class="chat-form" (ngSubmit)="send()">
           <label class="sr-only" for="progress-chat-message">Tu mensaje</label>
           <input #composer id="progress-chat-message" type="text" name="message" [(ngModel)]="draft"
@@ -148,7 +161,8 @@ export class ProgressChatComponent {
   readonly openSession = output<void>();
   readonly openWorkout = output<Workout>();
   readonly sessionFinished = output<void>();
-  readonly examples = ['Peso 62 kilos', 'Dominadas, 3 series de 10, 5 y 4', '¿Cómo voy?'];
+  readonly examples = ['¿Qué me toca hoy?', '¿Cómo vengo en press de banca?', 'Hice press banca con 20 kg', 'Peso 62 kilos'];
+  readonly dialogue:Dialogue = {};
   readonly messages = signal<ChatLine[]>([]);
   readonly waiting = signal(false);
   readonly completedSets = computed(() => this.store.activeWorkout()?.sets.filter(set => set.completed).length ?? 0);
@@ -160,7 +174,7 @@ export class ProgressChatComponent {
     return browser.isSecureContext ? browser.SpeechRecognition ?? browser.webkitSpeechRecognition : undefined;
   })();
   private recognition?: ChatSpeechRecognition;
-  private readonly aiEnabled = signal(false);
+  readonly aiEnabled = signal(false);
   private readonly format = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
   private pendingSeries?: PendingSeries;
   draft = '';
@@ -183,12 +197,76 @@ export class ProgressChatComponent {
     this.composer()?.nativeElement.focus();
   }
 
+  answer(text:string){
+    if(this.waiting() || this.dictating() || this.transcribing())return;
+    const draft=this.draft;
+    this.draft=text;
+    this.send();
+    this.draft=draft;
+  }
+
+  private handleDialogue(raw:string):boolean {
+    const turn=coachTurn(raw,this.store.exercises(),this.dialogue);
+    if(turn?.kind==='insight'){
+      const date=localDate();
+      const schedule=this.store.schedule(), weeklyPlan=this.store.weeklyPlan();
+      const id=plannedRoutineId({schedule,weeklyPlan,previousWeeks:this.store.previousWeeks()},date);
+      const plan=this.store.routines().find(r=>r.id===id);
+      if(turn.exercise)this.dialogue.focus=turn.exercise;
+      const pending=this.dialogue.draft||this.pendingSeries;
+      const text=trainingInsight({history:this.store.history(),active:this.store.activeWorkout(),exercise:turn.exercise,plan,
+        hasPlan:weeklyPlan.some(Boolean)||schedule.some(s=>s.date>=date),today:turn.today});
+      const weight=!turn.exercise&&!turn.today?this.store.weights().at(-1):undefined;
+      this.reply(text+(pending?' La carga pendiente todavía no se incluyó.':'')+
+        (weight?' Tu último peso registrado fue de '+this.format.format(weight.weight)+' kg.':''),weight?'weight':undefined);
+      return true;
+    }
+    if(this.pendingSeries)return false;
+    if(!turn) {
+      if(!this.dialogue.draft)return false;
+      this.reply(draftPrompt(this.dialogue.draft)+' También podés cancelar.');
+      return true;
+    }
+    switch(turn.kind){
+      case 'draft':
+        this.dialogue.draft=turn.draft;
+        this.dialogue.focus=turn.draft.exercise;
+        this.reply(draftPrompt(turn.draft));
+        break;
+      case 'reply':this.reply(turn.text);break;
+      case 'cancel':
+        this.dialogue.draft=undefined;
+        this.reply('Cancelé la serie. No se modificó tu sesión.');
+        break;
+      case 'confirm':
+        this.recordSets(turn.draft,[turn.draft.reps]);
+        break;
+    }
+    return true;
+  }
+
+  private recordSets({exercise,weight}:Pick<DraftSet,'exercise'|'weight'>,reps:number[]){
+    if(!this.store.recordExerciseSets(exercise.id,reps,weight)){
+      this.reply(this.store.actionError() ?? 'No pude registrar las series.');
+      return;
+    }
+    this.dialogue.draft=undefined;
+    this.dialogue.focus=exercise;
+    this.dialogue.last={exercise,weight,reps:reps.at(-1)};
+    if(this.pendingSeries?.exercise.id===exercise.id)this.pendingSeries=undefined;
+    this.reply(`Sumé ${exercise.name.toLowerCase()} a tu sesión: ${reps.join(' · ')} ${reps.length === 1 ? 'repeticiones en una serie' : 'repeticiones por serie'}${weight === undefined ? '' : ` con ${this.format.format(weight)} kg`}. Cuando termines, tocá Guardar sesión.`);
+  }
+
   send(): void {
     const raw = this.draft.trim();
     if (!raw || this.waiting() || this.dictating() || this.transcribing()) return;
     this.draft = '';
     this.dictationStatus.set('');
     this.append({ from: 'user', text: raw });
+    if(this.handleDialogue(raw)){
+      this.composer()?.nativeElement.focus();
+      return;
+    }
     const message = parseProgressMessage(raw, this.store.exercises(), this.pendingSeries);
     switch (message.kind) {
       case 'weight': {
@@ -200,11 +278,7 @@ export class ProgressChatComponent {
         break;
       }
       case 'sets': {
-        const { exercise, reps, weight } = message;
-        if (this.store.recordExerciseSets(exercise.id, reps, weight)) {
-          if (this.pendingSeries?.exercise.id === exercise.id) this.pendingSeries = undefined;
-          this.reply(`Sumé ${exercise.name.toLowerCase()} a tu sesión: ${reps.join(' · ')} ${reps.length === 1 ? 'repeticiones en una serie' : 'repeticiones por serie'}${weight === undefined ? '' : ` con ${this.format.format(weight)} kg`}. Cuando termines, tocá Guardar sesión.`);
-        } else this.reply(this.store.actionError() ?? 'No pude registrar las series.');
+        this.recordSets(message,message.reps);
         break;
       }
       case 'missing-reps':
@@ -228,7 +302,7 @@ export class ProgressChatComponent {
         } else if (this.aiEnabled() && this.sync.account()) {
           this.append({ from: 'coach', text: 'Podés enviar esta pregunta al servicio de IA para obtener una respuesta.', question: raw });
         } else {
-          this.reply('Puedo registrar tu peso y tus series. Probá «peso 62 kilos», «dominadas, 3 series de 10, 5 y 4» o «¿cómo voy?».');
+          this.reply('¿Querés registrar una serie o comparar tu progreso? Decime el ejercicio, por ejemplo «¿cómo vengo en press banca?».');
         }
         break;
     }
@@ -292,6 +366,10 @@ export class ProgressChatComponent {
   }
 
   finish(): void {
+    if(this.dialogue.draft){
+      this.reply('Confirmá o cancelá la serie pendiente antes de guardar la sesión.');
+      return;
+    }
     if (this.pendingSeries) {
       this.reply(`Antes de guardar, completá las repeticiones de ${this.pendingSeries.exercise.name.toLowerCase()} o escribí «cancelá la carga».`);
       this.composer()?.nativeElement.focus();
@@ -302,6 +380,7 @@ export class ProgressChatComponent {
       this.reply(this.store.actionError() ?? 'No pude guardar la sesión.');
       return;
     }
+    this.dialogue.last=undefined;
     this.sessionFinished.emit();
     this.append({
       from: 'coach',
