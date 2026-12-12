@@ -11,6 +11,9 @@ const message=(content:object,finish_reason='stop')=>Response.json({choices:[{fi
 test('NVIDIA Build · configuración local aislada de Gemini y de otras marcas',()=>{
   assert.equal(config.endpoint,NVIDIA_ENDPOINT);
   assert.equal(config.model,NVIDIA_MODEL);
+  assert.equal(coachConfig({...env,NVIDIA_MODEL:'  '}).model,NVIDIA_MODEL);
+  assert.equal(coachConfig({...env,NVIDIA_MODEL:'nvidia/test-model'}).model,'nvidia/test-model');
+  assert.equal(coachEnabled(coachConfig({...env,NVIDIA_MODEL:'https://example.invalid'}),'fitapp'),false);
   assert.equal(config.apiKey,env.NVIDIA_API_KEY);
   assert.match(coachProvider(config),/NVIDIA/);
   assert.ok(coachEnabled(config,'fitapp'));

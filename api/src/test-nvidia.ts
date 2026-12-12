@@ -1,6 +1,6 @@
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {coachConfig, generateCoachRoutine, interpretCoach, NVIDIA_MODEL} from './ai-coach.ts';
+import {coachConfig, generateCoachRoutine, interpretCoach} from './ai-coach.ts';
 
 // Independent evaluation: no connection to FitBox accounts or database.
 const envFile=fileURLToPath(new URL('../.env',import.meta.url));
@@ -26,7 +26,7 @@ if(!config.apiKey || !config.apiKey.startsWith('nvapi-')){
     console.log('HTTP',response.status,'· modelo informado',model,'· tokens',result?.usage?.total_tokens??'sin dato');
     return response;
   };
-  console.log('Evaluación con datos sintéticos · '+NVIDIA_MODEL);
+  console.log('Evaluación con datos sintéticos · '+config.model);
   try{
     for(const [name,text,expected,id] of cases){
       const start=performance.now();

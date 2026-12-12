@@ -1,6 +1,6 @@
 # Evaluación de NVIDIA Nemotron en FitBox
 
-Modelo [nvidia/nemotron-3.5-super-vl-120b-a12b](https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b/modelcard). El adaptador usa [Chat Completions de NVIDIA](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3_5-super-vl-120b-a12b-infer), autorización Bearer y respuestas con esquema JSON para intenciones y rutinas. Se usa texto. El cliente nunca recibe la clave.
+Modelo [nvidia/nemotron-3.5-super-vl-120b-a12b](https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b/modelcard). El nombre se puede definir en NVIDIA_MODEL y se usa el modelo indicado arriba si se omite. La prueba de compatibilidad se hizo con ese modelo. El adaptador usa [Chat Completions de NVIDIA](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3_5-super-vl-120b-a12b-infer), autorización Bearer y respuestas con esquema JSON para intenciones y rutinas. Se usa texto. El cliente nunca recibe la clave.
 
 ## Prueba aislada
 

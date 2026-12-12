@@ -19,7 +19,9 @@ export function coachConfig(env:NodeJS.ProcessEnv=process.env):CoachConfig {
   if(provider==='nvidia'){
     // NVIDIA Build credentials are for evaluation. Keep the QA configuration separate.
     const blocked=env['NODE_ENV']==='production'||env['COOKIE_SECURE']==='true';
-    return {apiKey:blocked?'':env['NVIDIA_API_KEY']?.trim()??'',model:NVIDIA_MODEL,endpoint:NVIDIA_ENDPOINT,
+    const model=env['NVIDIA_MODEL']?.trim()||NVIDIA_MODEL;
+    const validModel=/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/i.test(model);
+    return {apiKey:blocked||!validModel?'':env['NVIDIA_API_KEY']?.trim()??'',model,endpoint:NVIDIA_ENDPOINT,
       monthlyLimit,brands:brands.filter(x=>x==='fitapp')};
   }
   const disabled={apiKey:'',model:'',endpoint:'',monthlyLimit:0,brands:[]};
@@ -31,7 +33,7 @@ export function coachConfig(env:NodeJS.ProcessEnv=process.env):CoachConfig {
   return {apiKey,model:env['AI_MODEL']??'',endpoint,monthlyLimit,brands};
 }
 export function coachProvider(config:CoachConfig){
-  return config.endpoint===NVIDIA_ENDPOINT?'NVIDIA Nemotron 3.5 Super VL':
+  return config.endpoint===NVIDIA_ENDPOINT?(config.model===NVIDIA_MODEL?'NVIDIA Nemotron 3.5 Super VL':'NVIDIA '+config.model):
     config.endpoint.endsWith(':generateContent')?'Gemini':'IA externa';
 }
 export function coachEnabled(config:CoachConfig, brand:string):boolean {
@@ -139,9 +141,9 @@ Ejemplos: "anotá diez flexiones" → prepare, push-up. "¿Mejoré en flexiones 
 export async function requestCoach(config: CoachConfig, fetcher: typeof fetch, system: string, user: string, tokens: number, schema?: object, signal?:AbortSignal): Promise<string> {
   const native=config.endpoint.endsWith(':generateContent');
   const nvidia=config.endpoint===NVIDIA_ENDPOINT;
-  if(nvidia && (!config.apiKey || config.model!==NVIDIA_MODEL))throw Error('nvidia-config');
+  if(nvidia && (!config.apiKey || !config.model))throw Error('nvidia-config');
   const payload=native?{systemInstruction:{parts:[{text:system}]},contents:[{role:'user',parts:[{text:user}]}],generationConfig:{maxOutputTokens:tokens,...(schema ? {responseMimeType:'application/json',responseJsonSchema:schema} : {})}}
-    :{model:config.model,max_tokens:tokens,...(nvidia?{stream:false,temperature:0.1,chat_template_kwargs:{enable_thinking:false}}:{}),...(schema ? {response_format:{type:'json_schema',json_schema:{name:tokens===200?'fitbox_intent':'fitapp_routine',strict:true,schema}}} : {}),messages:[{role:'system',content:system},{role:'user',content:user}]};
+    :{model:config.model,max_tokens:tokens,...(nvidia&&config.model===NVIDIA_MODEL?{stream:false,temperature:0.1,chat_template_kwargs:{enable_thinking:false}}:{}),...(schema ? {response_format:{type:'json_schema',json_schema:{name:tokens===200?'fitbox_intent':'fitapp_routine',strict:true,schema}}} : {}),messages:[{role:'system',content:system},{role:'user',content:user}]};
   const headers:Record<string,string>={'Content-Type':'application/json'};
   if(native)headers['x-goog-api-key']=config.apiKey;else headers['Authorization']='Bearer '+config.apiKey;
   const timeout=AbortSignal.timeout(25000);
