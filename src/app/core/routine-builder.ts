@@ -75,6 +75,11 @@ const PLANS: Readonly<Record<RoutineTarget, TargetPlan>> = {
   'zona-media': { main: ['estabilidad-tronco', 'flexion-tronco'], closing: null },
 };
 
+/** Uses the proposal's main movements to filter the exercise library by training area. */
+export function exerciseMatchesTarget(exercise: Pick<Exercise, 'movement'>, target: RoutineTarget): boolean {
+  return target === 'cuerpo-completo' || PLANS[target].main.includes(exercise.movement);
+}
+
 /**
  * Qué ejercicio se propone primero para cada movimiento cuando la persona recién empieza: el más simple de
  * aprender. Sigue el criterio de las rutinas iniciales. Un ejercicio del catálogo que no figure acá queda al

@@ -4,7 +4,7 @@ import type { FitnessLevel, MovementId, RoutineExercise, TrainingFocus, Training
 import { MOVEMENT_LABELS } from '../src/app/core/movements';
 import {
   MAX_PROPOSED_EXERCISES, PREFERENCE_ORDERS, PROPOSAL_MINUTES, ROUTINE_TARGETS, ROUTINE_TARGET_LABELS, TRAINING_PLACE_LABELS,
-  availableAt, buildRoutineProposal, defaultPrescription, routineMuscles,
+  availableAt, buildRoutineProposal, defaultPrescription, exerciseMatchesTarget, routineMuscles,
 } from '../src/app/core/routine-builder';
 import { seedExercises } from '../src/app/core/seed';
 import {
@@ -15,6 +15,17 @@ const levels: FitnessLevel[] = ['Principiante', 'Intermedio', 'Avanzado'];
 const byId = new Map(seedExercises.map((exercise) => [exercise.id, exercise]));
 const ids = (entries: RoutineExercise[]) => entries.map((entry) => entry.exerciseId);
 const seconds = (entries: RoutineExercise[]) => entries.reduce((total, entry) => total + SETUP_SECONDS_PER_EXERCISE + entry.sets * (WORK_SECONDS_PER_SET + entry.restSeconds), 0);
+
+test('la biblioteca filtra por la zona de la propuesta sin excluir ejercicios de todo el catálogo', () => {
+  const includes = (id: string, zone: typeof ROUTINE_TARGETS[number]) => exerciseMatchesTarget(byId.get(id)!, zone);
+  assert.ok(includes('bench-press', 'tren-superior'));
+  assert.ok(includes('pull-up', 'tren-superior'));
+  assert.ok(!includes('leg-press', 'tren-superior'));
+  assert.ok(!includes('dead-bug', 'tren-superior'));
+  assert.ok(includes('leg-press', 'tren-inferior'));
+  assert.ok(includes('dead-bug', 'zona-media'));
+  assert.ok(seedExercises.every(exercise => exerciseMatchesTarget(exercise, 'cuerpo-completo')));
+});
 
 test('las listas de preferencia nombran ejercicios del catálogo con el movimiento que dicen', () => {
   const [starter, experienced] = PREFERENCE_ORDERS;

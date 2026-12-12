@@ -356,6 +356,7 @@ img { max-width: 100%; }
 .schedule-mode { margin: 12px 0; max-width:100%; }
 .calendar-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
 .calendar-head .lead { margin-bottom: 0; }
+.schedule-create-routine { align-self: flex-start; max-width: 100%; white-space: normal; }
 #schedule-form-title { scroll-margin-top: 82px; }
 .schedule-mode button { flex: 1; white-space:normal; }
 .repeat-week { display:flex; flex-wrap:wrap; gap:6px; border:0; padding:0; min-width:0; width:100%; }

@@ -286,6 +286,7 @@ export class AppComponent implements OnDestroy {
   repeatWeekly = false;
   repeatDays: number[] = [];
   repeatBaseline: WeeklyPlan | null = null;
+  weeklyRoutineDraft: {days: number[]; routineId: string} | null = null;
   toggleRepeatDay(day:number) {
     this.repeatDays = this.repeatDays.includes(day) ? this.repeatDays.filter(d=>d!==day) : [...this.repeatDays,day].sort();
     this.repeatBaseline = null;
@@ -1002,7 +1003,7 @@ export class AppComponent implements OnDestroy {
   @HostListener('window:appinstalled') appInstalled(){this.installed.set(true);this.installPrompt.set(null);this.notify(`Listo, ${this.brand.name} quedó instalada.`);}
   ngOnDestroy(){clearInterval(this.interval);clearTimeout(this.toastTimer);}
   navigate(view:View,after?:()=>void){
-    const go = () => {this.view.set(view);location.hash=view;this.dropSheets();this.selectedRoutine.set(null);this.selectedExercise.set(null);this.selectedHistory.set(null);if(view==='profile')this.profileDraft={...this.store.profile()};this.scrollContent();after?.();};
+    const go = () => {if (view !== 'editor') this.weeklyRoutineDraft = null;this.view.set(view);location.hash=view;this.dropSheets();this.selectedRoutine.set(null);this.selectedExercise.set(null);this.selectedHistory.set(null);if(view==='profile')this.profileDraft={...this.store.profile()};this.scrollContent();after?.();};
     const editor = this.routineEditor();
     if (this.view() === 'editor' && view !== 'editor' && editor) editor.requestNavigation(go);
     else if(this.programEditor()?.editing()) this.programEditor()!.requestNavigation(go);
@@ -1067,13 +1068,13 @@ export class AppComponent implements OnDestroy {
     });
   }
 
-  openWeeklySchedule(routineId = '') {
+  openWeeklySchedule(routineId = '', selectedDays?: number[]) {
     const show = () => {
       this.calendarForm = false;
       this.weeklyScheduleOpen = true;
       this.repeatWeekly = true;
       this.calendarRoutine = routineId;
-      this.repeatDays = routineId ? this.store.weeklyPlan().flatMap((slot, index) => slot === routineId ? [index] : []) : [];
+      this.repeatDays = selectedDays ?? (routineId ? this.store.weeklyPlan().flatMap((slot, index) => slot === routineId ? [index] : []) : []);
       this.repeatBaseline = null;
       setTimeout(() => document.getElementById('schedule-form-title')?.focus());
     };
@@ -1186,9 +1187,33 @@ export class AppComponent implements OnDestroy {
     this.notify(workout.partial ? 'Sesión parcial guardada.' : '¡Sesión guardada! Cada entrenamiento cuenta.');
   }
   confirmAction(){const action=this.confirmation();if(action==='discard'){this.store.discardWorkout();this.skipRest();this.clearSwaps();this.navigate('home');this.notify('Sesión descartada.');}if(action==='delete'&&this.selectedRoutine()){if(this.store.deleteRoutine(this.selectedRoutine()!.id)){this.selectedRoutine.set(null);this.notify('Rutina eliminada. Tu historial se conserva.');}else this.notify(this.store.actionError()??'No se puede eliminar.');}if(action==='import'){if(this.store.importJson(this.pendingImport)){this.profileDraft={...this.store.profile()};this.notify('Copia de seguridad importada.');}else this.importError.set(this.store.actionError()??'El archivo no es una copia válida.');this.clearImport();}this.confirmation.set(null);}
-  editRoutine(r:Routine|null=null, loadExerciseId: string|null=null){this.copySourceName=null;this.editingRoutine=r;this.editingLoadFor=loadExerciseId;this.navigate('editor');}
-  duplicateRoutine(r:Routine){this.copySourceName=r.name;this.editingRoutine=copyRoutineDraft(r,this.store.routines(),this.store.newRoutineId());this.editingLoadFor=null;this.navigate('editor');}
+  editRoutine(r: Routine | null = null, loadExerciseId: string | null = null) {
+    this.weeklyRoutineDraft = null;
+    this.copySourceName = null;
+    this.editingRoutine = r;
+    this.editingLoadFor = loadExerciseId;
+    this.navigate('editor');
+  }
+
+  createWeeklyRoutine() {
+    const draft = {days: [...this.repeatDays], routineId: this.calendarRoutine};
+    this.editRoutine();
+    this.weeklyRoutineDraft = draft;
+  }
+
+  duplicateRoutine(r: Routine) {
+    this.weeklyRoutineDraft = null;
+    this.copySourceName = r.name;
+    this.editingRoutine = copyRoutineDraft(r, this.store.routines(), this.store.newRoutineId());
+    this.editingLoadFor = null;
+    this.navigate('editor');
+  }
   closeRoutineEditor() {
+    if (this.weeklyRoutineDraft) {
+      const {routineId, days} = this.weeklyRoutineDraft;
+      this.openWeeklySchedule(routineId, days);
+      return;
+    }
     const exerciseId = this.editingLoadFor;
     const routine = exerciseId && this.editingRoutine ? this.routine(this.editingRoutine.id) : undefined;
     this.navigate('routines', () => {
@@ -1198,7 +1223,15 @@ export class AppComponent implements OnDestroy {
       setTimeout(() => (document.getElementById(`edit-load-${exerciseId}`) ?? document.querySelector<HTMLElement>('.routine-info .actions .btn'))?.focus());
     });
   }
-  routineSaved(){this.closeRoutineEditor();this.notify('Rutina guardada.');}
+  routineSaved(routineId: string) {
+    if (this.weeklyRoutineDraft) {
+      this.openWeeklySchedule(routineId, this.weeklyRoutineDraft.days);
+      this.notify('Rutina creada. Guardá los días para agregarla a tu semana.');
+      return;
+    }
+    this.closeRoutineEditor();
+    this.notify('Rutina guardada.');
+  }
   saveProfile(){
     this.profileError = '';
     const { name, goal, focus, place, level, weeklyGoal, heightCm } = this.profileDraft;

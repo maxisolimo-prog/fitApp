@@ -422,7 +422,8 @@
 
       @case ('editor') {
         <section class="page">
-          <app-routine-editor [routine]="editingRoutine" [copySourceName]="copySourceName" [loadExerciseId]="editingLoadFor" (saved)="routineSaved()" (cancelled)="closeRoutineEditor()" (accountRequested)="navigate('profile')" />
+          <app-routine-editor [routine]="editingRoutine" [copySourceName]="copySourceName" [loadExerciseId]="editingLoadFor"
+            [fromWeeklySchedule]="!!weeklyRoutineDraft" (saved)="routineSaved($event)" (cancelled)="closeRoutineEditor()" (accountRequested)="navigate('profile')" />
         </section>
       }
 
@@ -677,6 +678,11 @@
                   </select>
                 </label>
               </div>
+              @if (repeatWeekly) {
+                <button type="button" class="btn btn-secondary schedule-create-routine" (click)="createWeeklyRoutine()">
+                  <app-icon name="plus" />Crear con ejercicios de la biblioteca
+                </button>
+              }
               <div class="actions">
                 @if (repeatWeekly) {
                   <fieldset class="repeat-week">

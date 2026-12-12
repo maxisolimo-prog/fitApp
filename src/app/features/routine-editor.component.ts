@@ -6,10 +6,11 @@ import { isBodyweight, loadHint } from '../load-hint';
 import { muscleSentence } from '../core/muscles';
 import {
   PROPOSAL_MINUTES, ROUTINE_TARGETS, ROUTINE_TARGET_LABELS, TRAINING_FOCUS_LABELS, TRAINING_PLACE_LABELS,
-  availableAt, buildRoutineProposal, defaultPrescription, routineMuscles, type RoutineTarget,
+  availableAt, buildRoutineProposal, defaultPrescription, exerciseMatchesTarget, routineMuscles, type RoutineTarget,
 } from '../core/routine-builder';
 import { WorkoutStore } from '../core/workout-store';
 import { estimateRoutineMinutes } from '../core/workout-utils';
+import { normalizeSearch } from '../core/routine-library';
 import { ExerciseThumbComponent } from './exercise-thumb.component';
 import { ExerciseFavoriteComponent } from './exercise-favorite.component';
 import { MOVEMENT_LABELS } from '../core/movements';
@@ -33,15 +34,55 @@ const MAX_EXERCISES = 50;
           <h2 id="routine-editor-title">{{ title }}</h2>
           <p class="intro">{{ intro }}</p>
         </div>
-        <button class="text-button" type="button" (click)="requestLeave()">Volver a mis rutinas</button>
+        <button class="text-button" type="button" (click)="requestLeave()">{{ fromWeeklySchedule ? 'Volver al calendario' : 'Volver a mis rutinas' }}</button>
       </header>
 
       <form #routineForm="ngForm" (ngSubmit)="save()" (keydown.enter)="formEnter($event)" novalidate>
         <p class="sr-only" role="status" aria-atomic="true">{{ announcement() }}</p>
-        <div class="footer-actions editor-save-bar">
-          <button type="button" class="secondary-button" (click)="requestLeave()">Cancelar</button>
-          @if (entries.length || routine) { <button type="submit" class="primary-button">Guardar rutina</button> }
+        @if (entries.length || routine) {
+          <div class="footer-actions editor-save-bar">
+            <button type="button" class="secondary-button" (click)="requestLeave()">Cancelar</button>
+            <button type="submit" class="primary-button">Guardar rutina</button>
+          </div>
+        }
+        <div class="routine-fields">
+          <h3>Datos de la rutina</h3>
+          <div class="details-grid">
+            <label class="field routine-name">
+              <span>Nombre de la rutina <span aria-hidden="true">*</span></span>
+              <input name="routineName" [(ngModel)]="name" #nameInput="ngModel" required maxlength="80"
+                placeholder="Ej. Tren superior del martes" autocomplete="off"
+                [attr.aria-invalid]="(nameInput.touched || attempted) && !name.trim()"
+                [attr.aria-describedby]="hasSharedName ? 'name-duplicate' : 'name-error'">
+              <small id="name-error" class="field-error">@if ((nameInput.touched || attempted) && !name.trim()) { Escribí un nombre para encontrarla después. }</small>
+              @if (hasSharedName) {
+                <small id="name-duplicate" class="field-hint">Ya hay otra rutina con ese nombre. Podés guardarla igual o elegir un nombre que las distinga.</small>
+              }
+            </label>
+            <label class="field">
+              <span>Enfoque</span>
+              <select name="category" [(ngModel)]="category">@for (option of categories; track option) { <option [ngValue]="option">{{ option }}</option> }</select>
+            </label>
+            <label class="field">
+              <span>Nivel</span>
+              <select name="level" [(ngModel)]="level" [attr.aria-describedby]="levelChanged ? 'level-hint' : null">@for (option of levels; track option) { <option [ngValue]="option">{{ option }}</option> }</select>
+              @if (levelChanged) { <small id="level-hint" class="field-hint">Las series de la lista no cambian solas. Para ajustarlas a este nivel, armá otra propuesta.</small> }
+            </label>
+            <label class="field description-field">
+              <span>Descripción <span class="optional">(opcional)</span></span>
+              <textarea name="description" [(ngModel)]="description" maxlength="300" rows="2" placeholder="Qué querés trabajar en esta sesión"></textarea>
+            </label>
+          </div>
         </div>
+        @if (!entries.length && !routine) {
+          <div class="new-routine-actions">
+            <button type="button" id="routine-add-exercises" class="primary-button" (click)="openPicker()">
+              Elegir ejercicios de la biblioteca
+            </button>
+            <button type="button" id="builder-open" class="secondary-button" [attr.aria-expanded]="builderOpen()"
+              (click)="builderOpen() ? closeBuilder() : openBuilder()">{{ builderOpen() ? 'Ocultar propuesta' : 'Usar una propuesta' }}</button>
+          </div>
+        }
         @if (builderOpen()) {
           <div class="builder" role="group" aria-labelledby="builder-title">
             <h3 id="builder-title" tabindex="-1">Te armamos una propuesta</h3>
@@ -90,6 +131,7 @@ const MAX_EXERCISES = 50;
             </p>
             <div class="builder-actions">
               <button type="button" class="primary-button" (click)="applyProposal()" [disabled]="!proposal().exercises.length">{{ entries.length ? 'Reemplazar la lista' : 'Armar propuesta' }}</button>
+              <button type="button" class="secondary-button" (click)="openPicker()" [disabled]="!canAdd">Elegir de la biblioteca</button>
               @if (entries.length) { <button type="button" class="secondary-button" (click)="closeBuilder()">No reemplazar</button> }
             </div>
             <p class="builder-basis">Son ejercicios del catálogo, con valores generales de partida. El objetivo sale de tu perfil y se cambia en Perfil y datos. Las cargas las ponés vos al entrenar.</p>
@@ -97,7 +139,7 @@ const MAX_EXERCISES = 50;
         }
 
         @if(builderOpen() && brand.features.aiCoach){<app-ai-routine [level]="level" [place]="place()" [minutes]="builderMinutes()" [hasEntries]="entries.length>0" (proposed)="applyAiProposal($event)" (accountRequested)="accountRequested.emit()" />}
-        @if (entries.length || !builderOpen()) {
+        @if (entries.length) {
           <div class="exercise-heading">
             <h3 id="exercises-title" tabindex="-1">Ejercicios</h3>
             <span class="exercise-count">{{ entries.length }} {{ entries.length === 1 ? 'ejercicio' : 'ejercicios' }}@if (entries.length) { <span> · <span aria-hidden="true">≈ </span><span class="sr-only">unos </span>{{ estimate }} min</span> }</span>
@@ -123,7 +165,9 @@ const MAX_EXERCISES = 50;
               <fieldset>
                 <legend class="sr-only">{{ exerciseName(entry.exerciseId) }}</legend>
                 <div class="exercise-top">
-                  <span class="row-number" aria-hidden="true">{{ i + 1 }}</span>
+                  @if (exerciseById(entry.exerciseId); as exercise) {
+                    <app-exercise-thumb [exercise]="exercise" />
+                  }
                   <div class="exercise-title"><strong><span class="title-number" aria-hidden="true">{{ i + 1 }}. </span>{{ exerciseName(entry.exerciseId) }}</strong><small>{{ exerciseMeta(entry.exerciseId) }}</small></div>
                   <div class="row-tools">
                     <button type="button" class="tool-button" (click)="move(i, -1)" [disabled]="first" [attr.aria-label]="'Subir ' + exerciseName(entry.exerciseId)" title="Subir">
@@ -174,11 +218,11 @@ const MAX_EXERCISES = 50;
           }
         </ol>
 
-        @if (!entries.length && !builderOpen()) { <p class="empty-exercises">Todavía no elegiste ejercicios. Agregá los que vas a hacer.</p> }
-        @if (!entries.length && builderOpen()) { <p class="or-manual">¿Ya sabés qué querés hacer?</p> }
-        <button type="button" id="routine-add-exercises" class="add-button" (click)="openPicker()" [disabled]="!canAdd">
-          <span aria-hidden="true">＋</span> {{ !entries.length && builderOpen() ? 'Elegir yo los ejercicios' : 'Agregar ejercicios' }}
-        </button>
+        @if (entries.length || routine) {
+          <button type="button" id="routine-add-exercises" class="add-button" (click)="openPicker()" [disabled]="!canAdd">
+            <span aria-hidden="true">＋</span> Agregar ejercicios
+          </button>
+        }
 
         @if (entries.length) {
           <div class="muscles">
@@ -195,38 +239,10 @@ const MAX_EXERCISES = 50;
           </div>
         }
 
-        @if (showDetails) {
-          <div class="details">
-            <h3>Datos de la rutina</h3>
-            <div class="details-grid">
-              <label class="field name-field">
-                <span>Nombre de la rutina <span aria-hidden="true">*</span></span>
-                <input name="routineName" [(ngModel)]="name" #nameInput="ngModel" required maxlength="80"
-                  placeholder="Por ejemplo, mi día de fuerza" autocomplete="off"
-                  [attr.aria-invalid]="(nameInput.touched || attempted) && !name.trim()" aria-describedby="name-error">
-                <small id="name-error" class="field-error">@if ((nameInput.touched || attempted) && !name.trim()) { Escribí un nombre para encontrarla después. }</small>
-              </label>
-              <label class="field">
-                <span>Enfoque</span>
-                <select name="category" [(ngModel)]="category">@for (option of categories; track option) { <option [ngValue]="option">{{ option }}</option> }</select>
-              </label>
-              <label class="field">
-                <span>Nivel</span>
-                <select name="level" [(ngModel)]="level" [attr.aria-describedby]="levelChanged ? 'level-hint' : null">@for (option of levels; track option) { <option [ngValue]="option">{{ option }}</option> }</select>
-                @if (levelChanged) { <small id="level-hint" class="field-hint">Las series de la lista no cambian solas. Para ajustarlas a este nivel, armá otra propuesta.</small> }
-              </label>
-              <label class="field description-field">
-                <span>Descripción <span class="optional">(opcional)</span></span>
-                <textarea name="description" [(ngModel)]="description" maxlength="300" rows="2" placeholder="Qué querés trabajar en esta sesión"></textarea>
-              </label>
-            </div>
-          </div>
-        }
-
         @if (saveError) { <p class="save-error" role="alert">{{ saveError }}</p> }
-        <footer class="editor-footer">
-          <p>{{ routine && !routine.custom ? 'Se guardará como una nueva rutina. La plantilla original se conserva.' : 'Podés volver a editar tu rutina cuando quieras.' }}</p>
-        </footer>
+        @if (routine && !routine.custom) {
+          <footer class="editor-footer"><p>Se guardará como una nueva rutina. La plantilla original se conserva.</p></footer>
+        }
       </form>
     </section>
 
@@ -246,7 +262,7 @@ const MAX_EXERCISES = 50;
       <div class="picker-overlay" (click)="closePicker()" aria-hidden="true"></div>
       <div class="picker" role="dialog" aria-modal="true" aria-labelledby="picker-title" (keydown.escape)="closePicker()">
         <header class="picker-header">
-          <h3 id="picker-title">{{ replacingId() ? 'Elegí un reemplazo' : 'Elegí ejercicios' }}</h3>
+          <h3 id="picker-title" tabindex="-1">{{ replacingId() ? 'Elegí un reemplazo' : 'Elegí ejercicios' }}</h3>
           <button type="button" class="tool-button" (click)="closePicker()" aria-label="Cerrar">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
           </button>
@@ -259,19 +275,32 @@ const MAX_EXERCISES = 50;
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m21 21-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0"/></svg>
           <input id="picker-search-input" type="search" [value]="pickerSearch()" (input)="pickerSearch.set($any($event.target).value)" placeholder="Buscá por nombre, músculo o equipo" autocomplete="off">
         </label>
-        @if (!replacingId()) { <div class="picker-chips" role="group" aria-label="Filtrar por grupo muscular">
-          @for (option of muscles(); track option) {
-            <button type="button" class="chip" [class.is-active]="pickerMuscle() === option" [attr.aria-pressed]="pickerMuscle() === option" (click)="pickerMuscle.set(option)">{{ option }}</button>
-          }
-        </div> }
-        <label class="picker-place"><input type="checkbox" [checked]="pickerFavoritesOnly()" (change)="pickerFavoritesOnly.set($any($event.target).checked)"><span>Solo favoritos ({{ store.favoriteExerciseIds().length }})</span></label>
-        @if (place() !== 'gimnasio') {
-          <label class="picker-place">
-            <input type="checkbox" [checked]="pickerPlaceOnly()" (change)="pickerPlaceOnly.set($any($event.target).checked)">
-            <span>{{ placeFilterLabel }}</span>
-          </label>
-        }
-        <ul class="picker-list">
+        <div class="picker-content">
+          <div class="picker-filters">
+            @if (!replacingId()) {
+              <label class="field picker-muscle">
+                <span id="picker-muscle-label">Zona o músculo</span>
+                <select [ngModel]="pickerFilter()" aria-labelledby="picker-muscle-label" (ngModelChange)="changePickerFilter($event)">
+                  <optgroup label="Por zona">
+                    @for (option of targets; track option) {
+                      <option [value]="'zona:' + option">{{ option === 'cuerpo-completo' ? 'Todos los ejercicios' : targetLabels[option] }}</option>
+                    }
+                  </optgroup>
+                  <optgroup label="Por músculo">
+                    @for (option of muscles(); track option) { <option [value]="'musculo:' + option">{{ option }}</option> }
+                  </optgroup>
+                </select>
+              </label>
+            }
+            <label class="picker-place"><input type="checkbox" [checked]="pickerFavoritesOnly()" (change)="pickerFavoritesOnly.set($any($event.target).checked)"><span>Solo favoritos ({{ store.favoriteExerciseIds().length }})</span></label>
+            @if (place() !== 'gimnasio') {
+              <label class="picker-place">
+                <input type="checkbox" [checked]="pickerPlaceOnly()" (change)="pickerPlaceOnly.set($any($event.target).checked)">
+                <span>{{ placeFilterLabel }}</span>
+              </label>
+            }
+          </div>
+          <ul class="picker-list">
           @for (exercise of pickerExercises(); track exercise.id) {
             <li class="picker-exercise-row">
               <button type="button" class="picker-item" [class.is-picked]="picked().has(exercise.id)" [class.is-used]="isUsed(exercise.id)"
@@ -288,11 +317,12 @@ const MAX_EXERCISES = 50;
           } @empty {
             <li class="picker-empty">{{ replacingId() ? 'No hay reemplazos del mismo movimiento con estos filtros.' : 'No encontramos ejercicios con esos filtros.' }}@if (pickerFavoritesOnly()) { <span> Desactivá «Solo favoritos» o marcá ejercicios con la estrella en la Biblioteca.</span> }@if (place() !== 'gimnasio' && pickerPlaceOnly()) { <span> Destildá «{{ placeFilterLabel }}» para ver todo el catálogo.</span> }</li>
           }
-        </ul>
+          </ul>
+        </div>
         <footer class="picker-footer">
           <button type="button" class="secondary-button" (click)="closePicker()">Cancelar</button>
           @if (!replacingId()) { <button type="button" class="primary-button" (click)="confirmPick()" [disabled]="!picked().size">
-            {{ picked().size ? 'Agregar ' + picked().size + (picked().size === 1 ? ' ejercicio' : ' ejercicios') : 'Elegí al menos uno' }}
+            {{ picked().size ? 'Agregar ' + picked().size + (picked().size === 1 ? ' ejercicio' : ' ejercicios') : 'Agregar ejercicios' }}
           </button> }
         </footer>
       </div>
@@ -322,19 +352,18 @@ const MAX_EXERCISES = 50;
     .builder-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px;max-width:420px}.builder-fields .field>span{font-size:13px}
     .builder-result{margin:12px 0 0;font-size:14px;line-height:1.5;color:var(--ink)}.builder-result strong{font-variant-numeric:tabular-nums}
     .field-hint{font-size:11px;line-height:1.4;color:var(--ink-2)}
-    .title-number{display:none}
+    .title-number{color:var(--ink-2);font-variant-numeric:tabular-nums}
     .builder-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
     .builder-basis{margin:12px 0 0;max-width:68ch;font-size:12px;line-height:1.6;color:var(--ink-2)}
     .proposal-note{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 16px;margin:0 0 12px;padding:6px 14px;border-radius:var(--radius);background:var(--bg-tint);color:var(--ink);font-size:13px;line-height:1.5}
     .proposal-note p{margin:6px 0}
     .list-tools{display:flex;flex-wrap:wrap;gap:0 22px;margin:-8px 0 8px}
-    .or-manual{margin:0 0 -2px;font-size:13px;line-height:1.5;color:var(--ink-2)}
     .muscles{margin-top:18px;font-size:13px;line-height:1.6;color:var(--ink-2)}.muscles p{margin:0}.muscles strong{color:var(--ink)}
     .muscle-panel{margin-top:6px;padding:16px 12px 14px;border-radius:var(--radius);background:var(--dark);color:var(--on-dark)}
     .muscle-panel .legend{margin:8px auto 0;max-width:44ch;font-size:12px;line-height:1.5;text-align:center;color:var(--muted-on-dark)}
-    .details{border-top:1px solid var(--line);margin-top:24px;padding-top:22px}
-    .details-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px 20px;margin-top:14px}
-    .name-field,.description-field{grid-column:span 2}.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+    .routine-fields{margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+    .details-grid{display:grid;grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr));gap:14px 16px;margin-top:12px}
+    .description-field{grid-column:1/-1}.field{display:flex;flex-direction:column;gap:6px;min-width:0}
     .field>span{font-size:12px;font-weight:600;line-height:1.4}.optional{font-weight:400;color:var(--ink-2)}
     input,select,textarea{width:100%;min-width:0;border:1px solid var(--line-strong);background:var(--surface);border-radius:var(--radius-field);color:var(--ink);outline:none;padding:10px 12px;font-size:15px;line-height:1.4;min-height:44px}
     textarea{resize:vertical;min-height:64px}input:focus,select:focus,textarea:focus{border-color:var(--ink);box-shadow:0 0 0 3px color-mix(in srgb, var(--strong) 18%, transparent)}
@@ -344,7 +373,7 @@ const MAX_EXERCISES = 50;
     .exercise-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
     .exercise-row fieldset{margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);min-width:0}
     .exercise-top{display:flex;align-items:center;gap:12px}
-    .row-number{display:grid;place-items:center;flex-shrink:0;width:28px;height:28px;border-radius:50%;background:var(--bg);font-size:12px;font-weight:700;color:var(--strong)}
+    .exercise-top app-exercise-thumb{--thumb-size:44px;--thumb-radius:8px}
     .exercise-title{flex:1;min-width:0;display:flex;flex-direction:column}.exercise-title strong{font-size:15px}.exercise-title small{font-size:12px;color:var(--ink-2)}
     .row-tools{display:flex;gap:2px;flex-shrink:0}
     .tool-button{display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:10px;background:transparent;color:var(--ink-2)}
@@ -354,11 +383,12 @@ const MAX_EXERCISES = 50;
     .row-error{color:var(--danger);font-size:12px;margin:10px 0 0;line-height:1.5}
     .add-button{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:1.5px dashed var(--strong);border-radius:12px;background:transparent;color:var(--ink);min-height:52px;margin-top:12px;font-size:15px;font-weight:600}
     .add-button:hover:not(:disabled){background:var(--bg-tint)}.add-button span{font-size:20px;font-weight:400}
-    .empty-exercises{padding:20px 0 8px;text-align:center;font-size:14px;color:var(--ink-2)}
     .save-error{font-size:13px;background:var(--danger-bg);color:var(--danger-ink);padding:12px 15px;border-radius:8px;margin:20px 0}
     .editor-footer{border-top:1px solid var(--line);margin-top:24px;padding:22px 0;display:flex;align-items:center;justify-content:space-between;gap:24px}
     .editor-footer p{font-size:12px;line-height:1.6;color:var(--ink-2);max-width:340px;margin:0}.footer-actions{display:flex;gap:10px;flex-shrink:0}
     .editor-save-bar{position:sticky;top:var(--editor-sticky-top,60px);z-index:8;justify-content:flex-end;margin-bottom:16px;padding:8px 0;background:var(--surface);border-bottom:1px solid var(--line)}
+    .new-routine-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:16px}
+    .new-routine-actions button{max-width:100%;white-space:normal}
     .routine-editor :is(input,select,textarea,.add-button){scroll-margin-block-start:76px}
     @media(min-width:960px){.editor-save-bar{top:0}}
     .primary-button,.secondary-button{border-radius:var(--radius-btn);min-height:46px;padding:10px 18px;font-size:14px;font-weight:var(--btn-weight);display:flex;align-items:center;justify-content:center;gap:8px}
@@ -366,16 +396,17 @@ const MAX_EXERCISES = 50;
     .secondary-button{border:1px solid var(--line);background:var(--surface);color:var(--ink)}.secondary-button:hover{border-color:var(--ink)}
     button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
     .picker-overlay{position:fixed;inset:0;z-index:80;background:color-mix(in srgb, var(--dark-deep) 55%, transparent)}
-    .picker{position:fixed;z-index:81;left:0;right:0;bottom:0;max-height:88dvh;display:flex;flex-direction:column;gap:10px;padding:16px 16px calc(12px + env(safe-area-inset-bottom));background:var(--bg);border-radius:20px 20px 0 0;box-shadow:0 -10px 40px color-mix(in srgb, var(--dark-deep) 30%, transparent)}
-    .picker-header{display:flex;align-items:center;justify-content:space-between}
-    .picker-search{position:relative;display:block}.picker-search svg{position:absolute;left:12px;top:50%;width:20px;height:20px;transform:translateY(-50%);color:var(--ink-2);pointer-events:none}
+    .picker{position:fixed;z-index:81;left:0;right:0;bottom:0;max-height:calc(100dvh - 18px);display:flex;flex-direction:column;gap:10px;padding:16px 16px calc(12px + env(safe-area-inset-bottom));background:var(--bg);border-radius:20px 20px 0 0;box-shadow:0 -10px 40px color-mix(in srgb, var(--dark-deep) 30%, transparent)}
+    .picker-header{display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+    .picker-search{position:relative;display:block;flex-shrink:0}.picker-search svg{position:absolute;left:12px;top:50%;width:20px;height:20px;transform:translateY(-50%);color:var(--ink-2);pointer-events:none}
     .picker-search input{padding-left:40px;min-height:48px;border-radius:12px}
-    .picker-chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}.picker-chips::-webkit-scrollbar{display:none}
-    .chip{flex-shrink:0;min-height:38px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:13px;font-weight:500}
-    .chip.is-active{background:var(--dark);border-color:var(--dark);color:var(--on-dark)}
+    .picker-content{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:3px}
+    .picker-filters{display:flex;flex-wrap:wrap;align-items:flex-end;column-gap:16px;row-gap:2px;margin-bottom:10px}
+    .picker-muscle{flex:1 1 145px;min-width:0;max-width:230px}
+    .picker-muscle select{width:100%;min-height:44px}
     .picker-place{display:flex;align-items:center;gap:10px;min-height:44px;font-size:13px;line-height:1.4;color:var(--ink);cursor:pointer}
     .picker-place input{flex-shrink:0;width:20px;height:20px;min-height:0;margin:0;padding:0;accent-color:var(--strong);cursor:pointer}
-    .picker-list{list-style:none;margin:0;padding:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px;flex:1;min-height:120px}
+    .picker-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
     .row-actions{display:flex;flex-wrap:wrap;gap:0 20px;margin-top:6px}.row-actions .text-button{white-space:normal;text-align:left}
     .replacement-context{margin:0;font-size:13px;line-height:1.5;color:var(--ink-2)}
     .replacement-chevron{width:20px;height:20px;flex-shrink:0;color:var(--ink-2)}
@@ -387,16 +418,17 @@ const MAX_EXERCISES = 50;
     .picker-check{display:grid;place-items:center;flex-shrink:0;width:28px;height:28px;border-radius:50%;border:1.5px solid var(--line-strong);color:transparent}
     .picker-check svg{width:16px;height:16px}.picker-item.is-picked .picker-check{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
     .picker-item.is-used{opacity:.55}.picker-empty{padding:24px;text-align:center;color:var(--ink-2);font-size:14px}
-    .picker-footer{display:grid;grid-template-columns:auto 1fr;gap:10px;padding-top:6px}
-    @media(min-width:760px){.picker{left:50%;right:auto;top:50%;bottom:auto;transform:translate(-50%,-50%);width:min(560px,92vw);max-height:80vh;border-radius:20px}}
-    @media(max-width:680px){.editor-header{flex-direction:column;gap:8px;margin-bottom:20px}h2{font-size:26px}.details-grid{grid-template-columns:1fr 1fr;gap:14px}.name-field,.description-field{grid-column:1/-1}
+    .picker-footer{display:grid;flex-shrink:0;grid-template-columns:auto minmax(0,1fr);gap:10px;padding-top:8px;border-top:1px solid var(--line)}
+    @media(min-width:760px){.picker{left:50%;right:auto;top:50%;bottom:auto;transform:translate(-50%,-50%);width:min(600px,92vw);max-height:min(750px,calc(100dvh - 36px));border-radius:20px}}
+    @media(max-width:680px){.editor-header{flex-direction:column;gap:8px;margin-bottom:20px}h2{font-size:26px}.details-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.routine-name{grid-column:1/-1}
       .exercise-row fieldset{padding:12px}.exercise-numbers{gap:8px}.exercise-numbers .field>span{font-size:11px}
       .builder{padding:16px 14px 14px;margin-bottom:22px}.builder-actions button{flex:1}
       .choice-options.targets{display:grid;grid-template-columns:1fr 1fr}.choice-options.minutes{display:grid;grid-template-columns:repeat(4,1fr)}
       .choice-chip span{padding:6px 10px}
       .builder-fields{max-width:none}
-      .row-number{display:none}.title-number{display:inline}.row-tools{gap:0}.tool-button{width:44px;height:44px}.tool-button.remove{margin-left:6px}
+      .row-tools{gap:0}.tool-button{width:44px;height:44px}.tool-button.remove{margin-left:6px}
       .editor-footer{flex-direction:column;align-items:stretch;gap:16px}.editor-footer p{max-width:none}.footer-actions{width:100%}.footer-actions button{flex:1}}
+    @media(max-width:420px){.exercise-top{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px}.exercise-top app-exercise-thumb{--thumb-size:38px}.row-tools{grid-column:2;justify-self:end}}
     .dialog h2{font-family:var(--font-body);font-size:19px;font-weight:650;letter-spacing:-.02em;text-transform:none;margin:0 0 8px}
     @media(prefers-reduced-motion:reduce){button{transition:none}}
   `],
@@ -407,7 +439,8 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
   @Input() routine: Routine | null = null;
   @Input() copySourceName: string | null = null;
   @Input() loadExerciseId: string | null = null;
-  @Output() readonly saved = new EventEmitter<void>();
+  @Input() fromWeeklySchedule = false;
+  @Output() readonly saved = new EventEmitter<string>();
   @Output() readonly cancelled = new EventEmitter<void>();
   readonly store = inject(WorkoutStore);
   private readonly backClose = inject(BackClose);
@@ -482,18 +515,36 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
   /** En casa, el selector arranca mostrando solo lo que se puede hacer con ese equipo. */
   readonly pickerPlaceOnly = signal(true);
   readonly picked = signal<Set<string>>(new Set());
-  readonly muscles = computed(() => ['Todos', ...new Set(this.store.exercises().map((exercise) => exercise.muscle))]);
+  readonly muscles = computed(() => [...new Set(this.store.exercises().map(exercise => exercise.muscle))]);
+  readonly pickerFilter = computed(() => this.pickerMuscle() === 'Todos'
+    ? 'zona:' + this.builderTarget() : 'musculo:' + this.pickerMuscle());
   readonly pickerExercises = computed(() => {
     const query = this.pickerSearch().trim().toLocaleLowerCase('es');
     const muscle = this.pickerMuscle();
     const place = this.pickerPlaceOnly() ? this.place() : 'gimnasio';
     const source = this.exerciseById(this.replacingId() ?? '');
-    return this.store.exercises().filter((exercise) => (muscle === 'Todos' || exercise.muscle === muscle)
-      && (!source || (exercise.id !== source.id && exercise.movement === source.movement))
-      && (!this.pickerFavoritesOnly() || this.store.isFavorite(exercise.id))
-      && availableAt(place, exercise)
-      && `${exercise.name} ${exercise.muscle} ${exercise.equipment}`.toLocaleLowerCase('es').includes(query));
+    const zone = this.builderTarget();
+    return this.store.exercises().filter(exercise => {
+      const matchesArea = source
+        ? exercise.id !== source.id && exercise.movement === source.movement
+        : muscle === 'Todos' ? exerciseMatchesTarget(exercise, zone) : exercise.muscle === muscle;
+      return matchesArea && (!this.pickerFavoritesOnly() || this.store.isFavorite(exercise.id))
+        && availableAt(place, exercise)
+        && `${exercise.name} ${exercise.muscle} ${exercise.equipment}`.toLocaleLowerCase('es').includes(query);
+    });
   });
+
+  changePickerFilter(value: string): void {
+    if (value.startsWith('musculo:')) {
+      this.pickerMuscle.set(value.slice('musculo:'.length));
+      return;
+    }
+    const zone = this.targets.find(target => value === 'zona:' + target);
+    if (zone) {
+      this.builderTarget.set(zone);
+      this.pickerMuscle.set('Todos');
+    }
+  }
 
   ngOnChanges(): void {
     this.reset();
@@ -502,6 +553,7 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
   ngOnInit(): void {
     if (!this.ready) this.reset();
     this.watchBack();
+    if (this.fromWeeklySchedule) this.pickerPlaceOnly.set(false);
     const exerciseId = this.loadExerciseId;
     if (exerciseId) setTimeout(() => document.getElementById(`routine-weight-${exerciseId}`)?.focus());
   }
@@ -514,10 +566,12 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
     this.category = this.routine?.category ?? 'Fuerza';
     this.level = this.routine?.level ?? profile.level;
     this.entries = this.routine?.exercises.map((entry) => ({ ...entry })) ?? [];
+    this.builderTarget.set('cuerpo-completo');
+    this.pickerMuscle.set('Todos');
     this.replacementUndo = null;
     this.replacingId.set(null);
     this.place.set(profile.place);
-    this.builderOpen.set(!this.routine);
+    this.builderOpen.set(false);
     this.proposalNote.set(false);
     this.undoEntries = null;
     this.undoRest = null;
@@ -558,6 +612,7 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
   private backPressed(): void {
     // Atrás con la pregunta a la vista es "seguir editando".
     if (this.leaveAsk()) { this.stay(); this.watchBack(); return; }
+    if (!this.dirty && this.fromWeeklySchedule) { this.cancelled.emit(); return; }
     // Sin cambios, Atrás sigue de largo como siempre.
     if (!this.dirty) { history.back(); return; }
     this.askLeave();
@@ -613,7 +668,7 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
     if(this.copySourceName)return `Partís de «${this.copySourceName}». Guardá una copia con tus cambios: el original y el historial de ejercicios se conservan.`;
     return this.routine
       ? 'Elegí los ejercicios que quieras y ajustá series, repeticiones y descanso.'
-      : 'Te armamos una propuesta o elegís vos los ejercicios. Después cambiás lo que quieras.';
+      : 'Elegí los ejercicios y ajustá las series, repeticiones y descansos.';
   }
 
   /** Músculos que trabaja lo que hay en la lista. Se recalcula solo cuando cambian los ejercicios. */
@@ -669,9 +724,10 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
     return this.proposalUsed ? 'Armar otra propuesta' : 'Reemplazar por una propuesta';
   }
 
-  /** Los datos se piden cuando hay algo que nombrar, y no se esconden si la persona ya escribió alguno. */
-  get showDetails(): boolean {
-    return this.entries.length > 0 || !!this.routine || this.name.trim().length > 0 || this.description.trim().length > 0;
+  get hasSharedName(): boolean {
+    const name = normalizeSearch(this.name);
+    const editedId = this.routine?.custom ? this.routine.id : undefined;
+    return !!name && this.store.routines().some(routine => routine.id !== editedId && normalizeSearch(routine.name) === name);
   }
 
   /** El nivel cambió después de armar la propuesta que está a la vista. */
@@ -806,7 +862,8 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
 
   openPicker(): void {
     this.replacingId.set(null);
-    this.pickerTrigger = document.querySelector<HTMLElement>('app-routine-editor .add-button');
+    if (this.builderOpen()) this.pickerMuscle.set('Todos');
+    this.pickerTrigger = document.getElementById('routine-add-exercises');
     this.showPicker();
   }
 
@@ -861,7 +918,8 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
     this.pickerSearch.set('');
     this.pickerOpen.set(true);
     this.pickerLayer ??= this.backClose.open(() => { this.pickerLayer = null; this.closePicker(); });
-    setTimeout(() => document.getElementById('picker-search-input')?.focus());
+    const target = window.matchMedia('(pointer: coarse)').matches ? 'picker-title' : 'picker-search-input';
+    setTimeout(() => document.getElementById(target)?.focus({preventScroll:true}));
   }
 
   /** Cierra el selector. Si no se indica otra cosa, devuelve el foco al botón que lo abrió. */
@@ -944,7 +1002,7 @@ export class RoutineEditorComponent implements OnChanges, OnInit, OnDestroy {
       category: this.category, level: this.level, custom: true,
       exercises: this.entries.map((entry) => ({ ...entry })),
     };
-    if (this.store.saveRoutine(routine)) { this.initial = this.formState(); this.leave(() => this.saved.emit()); }
+    if (this.store.saveRoutine(routine)) { this.initial = this.formState(); this.leave(() => this.saved.emit(routine.id)); }
     else this.saveError = this.store.actionError() ?? 'No pudimos guardar la rutina. Revisá los datos e intentá otra vez.';
   }
 }
