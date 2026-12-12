@@ -252,7 +252,7 @@
 
           <div class="quick-actions">
             <button type="button" class="quick" (click)="editRoutine(null)"><app-icon name="plus" /><span><strong>Creá tu rutina</strong><small>Elegí ejercicios y series</small></span></button>
-            <button type="button" class="quick" (click)="calendarMode.set('week'); navigate('calendar')"><app-icon name="calendar" /><span><strong>Armá tu semana</strong><small>Elegí qué hacés cada día</small></span></button>
+            <button type="button" class="quick" (click)="openWeeklySchedule()"><app-icon name="calendar" /><span><strong>Rutina fija semanal</strong><small>Elegí una rutina y los días que se repite</small></span></button>
             <button type="button" class="quick" (click)="navigate('library')"><app-icon name="book" /><span><strong>Biblioteca</strong><small>Técnica de cada ejercicio</small></span></button>
           </div>
 
@@ -324,6 +324,7 @@
                 <div class="actions">
                   <button type="button" class="btn btn-primary detail-start" (click)="start(routine)"><app-icon name="play" />{{ store.activeWorkout() ? 'Ir a la sesión' : 'Empezar' }}</button>
                   <button type="button" class="btn btn-secondary" (click)="planRoutine(routine)"><app-icon name="calendar" />Agendar</button>
+                  <button type="button" class="btn btn-secondary" (click)="openWeeklySchedule(routine.id)">Rutina fija semanal</button>
                   <button type="button" class="btn btn-secondary" (click)="editRoutine(routine)"><app-icon name="edit" />{{ routine.custom ? 'Editar' : 'Personalizar' }}</button>
                   <button type="button" class="btn btn-secondary" (click)="duplicateRoutine(routine)"><app-icon name="plus" />Crear copia</button>
                 </div>
@@ -637,11 +638,19 @@
 
       @case ('calendar') {
         <section class="page" aria-labelledby="calendar-title">
-          <header class="page-head">
-            <p class="eyebrow">Planificá</p>
-            <h1 id="calendar-title">Calendario</h1>
-            <p class="lead">Armá tu semana tipo una vez y se repite. Cambiá un día puntual cuando lo necesites.</p>
+          <header class="page-head calendar-head">
+            <div>
+              <p class="eyebrow">Planificá</p>
+              <h1 id="calendar-title">Calendario</h1>
+              <p class="lead">Organizá tu semana y ajustá fechas puntuales.</p>
+            </div>
+            <button id="open-weekly-schedule" type="button" class="btn btn-primary" [attr.aria-expanded]="weeklyScheduleOpen"
+              (click)="weeklyScheduleOpen ? closeSchedule() : openWeeklySchedule()"><app-icon name="calendar" />Rutina fija semanal</button>
           </header>
+
+          @if (weeklyScheduleOpen) {
+            <ng-container [ngTemplateOutlet]="scheduleFields" />
+          }
 
           <div class="segmented" role="group" aria-label="Vista del calendario">
             <button type="button" [class.is-active]="calendarMode() === 'week'" [attr.aria-pressed]="calendarMode() === 'week'" (click)="calendarMode.set('week')">Semana</button>
@@ -650,17 +659,19 @@
 
           <ng-template #scheduleFields>
             <form class="card schedule-form" (ngSubmit)="saveSchedule()" aria-labelledby="schedule-form-title">
-              <h2 id="schedule-form-title">{{ repeatWeekly ? 'Rutina fija semanal' : 'Cambiar el ' + dateLabel(calendarDate || selectedDate(), { weekday: 'long', day: 'numeric', month: 'long' }) }}</h2>
-              <div class="segmented schedule-mode" role="group" aria-label="Frecuencia">
-                <button type="button" [class.is-active]="!repeatWeekly" [attr.aria-pressed]="!repeatWeekly" (click)="repeatWeekly=false; repeatBaseline=null">Solo esta fecha</button>
-                <button type="button" [class.is-active]="repeatWeekly" [attr.aria-pressed]="repeatWeekly" (click)="repeatWeekly=true">Todas las semanas</button>
-              </div>
+              <h2 id="schedule-form-title" tabindex="-1">{{ repeatWeekly ? 'Rutina fija semanal' : 'Cambiar el ' + dateLabel(calendarDate || selectedDate(), { weekday: 'long', day: 'numeric', month: 'long' }) }}</h2>
+              @if (!weeklyScheduleOpen) {
+                <div class="segmented schedule-mode" role="group" aria-label="Frecuencia">
+                  <button type="button" [class.is-active]="!repeatWeekly" [attr.aria-pressed]="!repeatWeekly" (click)="repeatWeekly=false; repeatBaseline=null">Solo esta fecha</button>
+                  <button type="button" [class.is-active]="repeatWeekly" [attr.aria-pressed]="repeatWeekly" (click)="repeatWeekly=true">Todas las semanas</button>
+                </div>
+              }
               @if (repeatWeekly) { <p class="muted small">Se repite desde hoy. Elegí una rutina y los días.</p> }
               @else { <p class="muted small">El cambio se aplica solo a la fecha elegida.</p> }
               <div class="form-grid">
                 @if (!repeatWeekly) { <label class="field"><span>Fecha</span><input id="schedule-date" type="date" name="calendarDate" [(ngModel)]="calendarDate" required></label> }
-                <label class="field"><span>{{repeatWeekly ? 'Rutina' : 'Ese día'}}</span>
-                  <select name="calendarRoutine" [(ngModel)]="calendarRoutine" (ngModelChange)="repeatBaseline=null">
+                <label class="field"><span id="schedule-routine-label">{{repeatWeekly ? 'Rutina' : 'Ese día'}}</span>
+                  <select name="calendarRoutine" aria-labelledby="schedule-routine-label" [(ngModel)]="calendarRoutine" (ngModelChange)="repeatBaseline=null">
                     <option value="">{{repeatWeekly ? 'Elegí una rutina' : 'Descanso'}}</option>
                     @for (routine of store.routines(); track routine.id) { <option [value]="routine.id">{{ routine.name }}</option> }
                   </select>

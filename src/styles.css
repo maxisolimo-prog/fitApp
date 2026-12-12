@@ -354,6 +354,9 @@ img { max-width: 100%; }
 /* "Empezar" fijo en la previa de la rutina: solo en celular, donde la lista de ejercicios empuja los botones fuera de la pantalla. */
 .start-bar { display: none; }
 .schedule-mode { margin: 12px 0; max-width:100%; }
+.calendar-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.calendar-head .lead { margin-bottom: 0; }
+#schedule-form-title { scroll-margin-top: 82px; }
 .schedule-mode button { flex: 1; white-space:normal; }
 .repeat-week { display:flex; flex-wrap:wrap; gap:6px; border:0; padding:0; min-width:0; width:100%; }
 .repeat-week label { display:inline-flex; align-items:center; gap:5px; min-height:44px; padding:5px 9px; border:1px solid var(--line-strong); border-radius:var(--radius-field); cursor:pointer; }

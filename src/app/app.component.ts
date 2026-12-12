@@ -282,6 +282,7 @@ export class AppComponent implements OnDestroy {
   search=''; muscle='Todos'; routineFilter='Todas'; routineSearch='';
   copySourceName:string|null=null;
   calendarDate=this.today; calendarRoutine='full-body'; calendarForm=false;
+  weeklyScheduleOpen = false;
   repeatWeekly = false;
   repeatDays: number[] = [];
   repeatBaseline: WeeklyPlan | null = null;
@@ -1061,12 +1062,28 @@ export class AppComponent implements OnDestroy {
     this.navigate('calendar', () => {
       this.calendarMode.set('week');
       this.calendarForm = false;
+      this.weeklyScheduleOpen = false;
       this.displayCalendarDate(date);
     });
   }
 
+  openWeeklySchedule(routineId = '') {
+    const show = () => {
+      this.calendarForm = false;
+      this.weeklyScheduleOpen = true;
+      this.repeatWeekly = true;
+      this.calendarRoutine = routineId;
+      this.repeatDays = routineId ? this.store.weeklyPlan().flatMap((slot, index) => slot === routineId ? [index] : []) : [];
+      this.repeatBaseline = null;
+      setTimeout(() => document.getElementById('schedule-form-title')?.focus());
+    };
+    if (this.view() === 'calendar') show();
+    else this.navigate('calendar', show);
+  }
+
   openSchedule(date = this.today, routineId?: string) {
     const show = () => {
+      this.weeklyScheduleOpen = false;
       this.displayCalendarDate(date);
       this.calendarDate = date;
       this.calendarRoutine = routineId ?? this.plannedRoutine(date)?.id ?? '';
@@ -1081,9 +1098,10 @@ export class AppComponent implements OnDestroy {
   }
 
   closeSchedule() {
+    const returnTo = this.weeklyScheduleOpen ? 'open-weekly-schedule' : `calendar-edit-${this.selectedDate()}`;
     this.calendarForm = false;
-    const date = this.selectedDate();
-    setTimeout(() => document.getElementById(`calendar-edit-${date}`)?.focus());
+    this.weeklyScheduleOpen = false;
+    setTimeout(() => document.getElementById(returnTo)?.focus());
   }
 
   saveSchedule() {
