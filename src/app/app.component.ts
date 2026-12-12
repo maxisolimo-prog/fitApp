@@ -27,12 +27,13 @@ import { suggestStarterWeek } from './core/starter-week';
 import { MIN_PASSWORD_LENGTH } from './core/account-password';
 import { TrainingTeamComponent } from './features/training-team.component';
 import { TrainingInboxComponent } from './features/training-inbox.component';
+import { AdminComponent } from './features/admin.component';
 import { EXTRA_ROUTINE_COVERS } from './core/seed';
 import { WEEKDAY_NAMES } from './core/training-team';
 
 const firstUseViews = ['welcome', 'setup', 'first-week'] as const;
 type FirstUseView = typeof firstUseViews[number];
-type View = 'home'|'routines'|'calendar'|'progress'|'weight'|'coach'|'library'|'profile'|'workout'|'editor'|'team'|FirstUseView;
+type View = 'home'|'routines'|'calendar'|'progress'|'weight'|'coach'|'library'|'profile'|'workout'|'editor'|'team'|'admin'|FirstUseView;
 const TEAM_INVITE_KEY = 'fitapp-pending-training-invite';
 type ExerciseSheetTab = 'overview'|'instructions'|'progress';
 type ExerciseSheetSource = 'routine'|'session'|'program'|'history';
@@ -54,7 +55,7 @@ function loadCoachFabPlace(): CoachFabPlace | null {
 
 @Component({
   selector:'app-root', standalone:true,
-  imports:[CommonModule, FormsModule, IconComponent, RoutineEditorComponent, ExerciseDetailComponent, ExerciseThumbComponent, ExerciseFavoriteComponent, BodySpriteComponent, WeeklyMusclesComponent, TrainingProgramComponent, WeightProgressComponent, ProgressChatComponent, TrainingTeamComponent, TrainingInboxComponent],
+  imports:[CommonModule, FormsModule, IconComponent, RoutineEditorComponent, ExerciseDetailComponent, ExerciseThumbComponent, ExerciseFavoriteComponent, BodySpriteComponent, WeeklyMusclesComponent, TrainingProgramComponent, WeightProgressComponent, ProgressChatComponent, TrainingTeamComponent, TrainingInboxComponent, AdminComponent],
   templateUrl:'./app.component.html'
 })
 export class AppComponent implements OnDestroy {
@@ -211,7 +212,7 @@ export class AppComponent implements OnDestroy {
   });
   readonly showSessionPill = computed(() => !!this.store.activeWorkout() && !this.firstUse() && !['home', 'workout', 'coach'].includes(this.view()));
   /** Coach IA flotante: se arrastra, se pega al borde más cercano y recuerda el lugar en este dispositivo. */
-  readonly showCoachFab = computed(() => !this.firstUse() && !['coach', 'workout', 'editor', 'team', 'calendar', 'progress', 'weight'].includes(this.view())
+  readonly showCoachFab = computed(() => !this.firstUse() && !['admin','coach', 'workout', 'editor', 'team', 'calendar', 'progress', 'weight'].includes(this.view())
     && !this.selectedRoutine() && !this.selectedExercise());
   readonly coachFabPlace = signal<CoachFabPlace | null>(loadCoachFabPlace());
   readonly coachFabDrag = signal<{ left: number; top: number } | null>(null);
@@ -344,6 +345,13 @@ export class AppComponent implements OnDestroy {
   private readonly numberFormat = new Intl.NumberFormat('es-AR',{maximumFractionDigits:2});
 
   readonly sync = inject(SyncService);
+  readonly admin = signal<boolean | null>(null);
+  private lastTrainingAction = 0;
+  @HostListener('document:pointerdown')
+  @HostListener('document:keydown')
+  trackTrainingAction() {
+    if (this.view()==='workout') this.lastTrainingAction = Date.now();
+  }
   private readonly swUpdate = inject(SwUpdate);
   private userInteracted = false;
   readonly updateReady = signal(false);
@@ -389,6 +397,30 @@ export class AppComponent implements OnDestroy {
   skipToContent(event:Event){event.preventDefault();document.getElementById('contenido')?.focus();}
 
   constructor(){
+    effect(cleanup => {
+      const account = this.sync.account();
+      this.admin.set(null);
+      if (!account || this.brand.id !== 'fitapp') return;
+      const controller = new AbortController();
+      let pending = false;
+      const ping = async () => {
+        if (pending || document.hidden) return;
+        pending = true;
+        try {
+          const training = !!this.store.activeWorkout() && (this.restSeconds()>0 ||
+            (this.view()==='workout' && Date.now()-this.lastTrainingAction<300000));
+          const response = await fetch('/api/presence',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({training}),signal:controller.signal});
+          const granted = response.ok && (await response.json()).admin === true;
+          if (!controller.signal.aborted) this.admin.set(granted);
+        } catch { if (!controller.signal.aborted) this.admin.set(null); }
+        finally { pending=false; }
+      };
+      untracked(() => void ping());
+      const timer = setInterval(ping,30000);
+      document.addEventListener('visibilitychange',ping);
+      cleanup(()=>{ controller.abort();clearInterval(timer);document.removeEventListener('visibilitychange',ping); });
+    });
     // Las hojas y el comentario a medio escribir son de la sesión: si la sesión desaparece (otra pestaña la terminó,
     // llegó otra copia de la cuenta), se cierran solos y lo de atrás vuelve a responder.
     effect(() => {
@@ -443,6 +475,7 @@ export class AppComponent implements OnDestroy {
 
   private finishAccountEntry(): void {
     if (this.sync.status() !== 'synced') return;
+    if (this.view() === 'admin') return;
     if (this.returnToTeamAfterSignIn || this.teamInvitation()) {
       this.returnToTeamAfterSignIn = false;
       if (this.readTeamInvite()) {
@@ -981,6 +1014,7 @@ export class AppComponent implements OnDestroy {
   }
   initialView(): View {
     const hash = location.hash.slice(1);
+    if (hash === 'admin' && this.brand.id==='fitapp') return 'admin';
     if (this.readResetToken()) return 'profile';
     if (this.brand.features.account && (hash === 'team' || this.readTeamInvite())) return 'team';
     if (['home','routines','calendar','progress','weight','coach','library','profile','workout','editor'].includes(hash)) return hash as View;

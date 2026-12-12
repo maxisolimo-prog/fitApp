@@ -494,6 +494,47 @@ test('users only ever see their own data', async () => {
   assert.deepEqual((await alice.call('GET', '/api/state')).data.state, state);
 });
 
+test('admin overview requires an explicit grant and a fresh password, counts people and hides workout details', async () => {
+  const owner = new Client(), learner = new Client(), otherDevice = new Client();
+  const address = email(), pupil = email(), password = 'admin-test-only';
+  const overview = (client: Client, filters = {}) => client.call('POST','/api/admin/overview',filters);
+  assert.equal((await overview(owner)).status,401);
+  await owner.call('POST','/api/auth/register',{email:address,password,admin:true});
+  await learner.call('POST','/api/auth/register',{email:pupil,password});
+  assert.equal((await overview(owner)).status,403);
+  await pool.execute('INSERT INTO superadmins (user_id) SELECT id FROM users WHERE email=?',[address]);
+  assert.equal((await owner.call('POST','/api/presence',{})).data.admin,true);
+  assert.equal((await overview(owner)).status,423);
+  assert.equal((await owner.call('POST','/api/admin/unlock',{password:'wrong'})).status,403);
+  assert.equal((await owner.call('POST','/api/admin/unlock',{password})).status,204);
+  const initial = await overview(owner);
+  assert.equal(initial.status,200);
+  assert.equal((await overview(owner,{q:address})).data.count,0);
+  const state=sampleState();
+  await learner.call('PUT','/api/state',{baseRevision:0,state});
+  await pool.execute('UPDATE workouts w JOIN users u ON u.id=w.user_id SET w.finished_at=UTC_TIMESTAMP(3) WHERE u.email=? AND w.is_active=0',[pupil]);
+  assert.equal((await learner.call('POST','/api/presence',{training:true})).data.admin,false);
+  await otherDevice.call('POST','/api/auth/login',{email:pupil,password});
+  await otherDevice.call('POST','/api/presence',{});
+  const {data} = await overview(owner,{q:pupil,filter:'training'});
+  assert.equal(data.count,1);
+  assert.equal(data.metrics.online,initial.data.metrics.online+1);
+  assert.equal(data.metrics.trained,initial.data.metrics.trained+1);
+  assert.equal(data.users[0].week,1);
+  assert.deepEqual(Object.keys(data.users[0]).sort(),['id','name','email','created','last','seen','sessions','week','online','training','students','learner'].sort());
+  assert.equal((await overview(learner)).status,403);
+  await learner.call('POST','/api/auth/logout',{});
+  assert.equal((await overview(owner,{q:pupil,filter:'training'})).data.count,0);
+  await pool.query('UPDATE sessions SET seen_at=UTC_TIMESTAMP(3)-INTERVAL 100 SECOND WHERE seen_at IS NOT NULL');
+  assert.equal((await overview(owner,{q:pupil,filter:'online'})).data.count,0);
+  assert.equal((await overview(owner,{q:pupil,filter:'today'})).data.count,1);
+  assert.equal((await overview(owner,{filter:'unknown'})).status,400);
+  await owner.call('POST','/api/admin/lock',{});
+  assert.equal((await overview(owner)).status,423);
+  await pool.execute('DELETE FROM superadmins WHERE user_id IN (SELECT id FROM users WHERE email=?)',[address]);
+  assert.equal((await overview(owner)).status,403);
+});
+
 test('single-use student links work before registration and require consent from one other account', async () => {
   const trainer = new Client(), first = new Client(), second = new Client();
   const password = 'entrenamiento-qa';

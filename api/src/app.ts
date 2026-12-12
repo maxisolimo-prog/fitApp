@@ -13,6 +13,7 @@ import { createAccount, duplicateAccount, normalizedEmail } from './accounts.ts'
 import { googleAuthRoutes, googleOAuth, type GoogleOAuth } from './google-auth.ts';
 import { MIN_PASSWORD_LENGTH } from '../../src/app/core/account-password.ts';
 import { trainingTeamRoutes } from './training-team.ts';
+import { activityRoutes } from './admin.ts';
 
 function body(req: Request): Record<string, unknown> {
   return req.body !== null && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as Record<string, unknown> : {};
@@ -74,6 +75,7 @@ export function createApp(pool: Pool, options: AppOptions = {}) {
   const delivery = options.resetDelivery ?? passwordResetDelivery();
   app.use('/api/auth/google', googleAuthRoutes(pool, options.google === undefined ? googleOAuth() : options.google, scale));
   app.use('/api/training', trainingTeamRoutes(pool, scale));
+  app.use('/api', activityRoutes(pool, ai, scale));
 
   app.get('/api/coach/status', (req,res) => {
     res.json({enabled:coachEnabled(ai,String(req.query['brand']??'')),requiresAccount:true});

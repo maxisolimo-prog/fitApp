@@ -28,7 +28,7 @@ export async function verifyPassword(password: string, stored: string): Promise<
 /** A hash to compare against when the email does not exist, so both paths cost the same. */
 export const dummyPasswordHash = await hashPassword(randomBytes(16).toString('hex'));
 
-function tokenHash(token: string): Buffer {
+export function tokenHash(token: string): Buffer {
   return createHash('sha256').update(token).digest();
 }
 

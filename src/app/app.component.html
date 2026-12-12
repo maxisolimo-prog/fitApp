@@ -24,6 +24,11 @@
       </button>
     }
     <div class="side-foot">
+      @if (admin()) {
+        <button type="button" class="side-link" [class.is-active]="view() === 'admin'" (click)="navigate('admin')">
+          <app-icon name="chart" />Superadministrador
+        </button>
+      }
       @if (brand.features.account) {
         <button type="button" class="side-link" [class.is-active]="view() === 'team'"
           [attr.aria-current]="view() === 'team' ? 'page' : null" (click)="navigate('team')">
@@ -167,7 +172,10 @@
             <h1 id="home-title" class="sr-only">Mi espacio</h1>
           }
 
-          @if (sync.account()) { <app-training-inbox (review)="reviewTraining($event)" /> }
+          @if (sync.account()) {
+            @defer (on immediate) { <app-training-inbox (review)="reviewTraining($event)" /> }
+            @error { <p role="alert">No pudimos cargar los mensajes de tu profe.</p> }
+          }
           @if (store.activeWorkout(); as active) {
             <article class="resume-card">
               <div class="session-ring" aria-hidden="true">
@@ -847,7 +855,10 @@
               <h1 id="session-title" tabindex="-1">{{ workout.routineName }}</h1>
             @if (workout.partial) { <p class="badge badge-soft">Sesión parcial</p> }
             </header>
-            @if (sync.account()) { <app-training-inbox [workout]="workout" /> }
+            @if (sync.account()) {
+              @defer (on immediate) { <app-training-inbox [workout]="workout" /> }
+              @error { <p role="alert">No pudimos cargar las consultas de la sesión.</p> }
+            }
             @let recordedTime = timedSeconds(workout);
             <dl class="stat-tiles">
               <div><dt>Duración</dt><dd class="tabular">{{ duration(workout) }} <small>min</small></dd></div>
@@ -1110,12 +1121,35 @@
         }
       }
 
+      @case ('admin') {
+        @if (!sync.account()) {
+          <section class="page first-use-page">
+            <h1>Administración de FitBox</h1>
+            <p>Ingresá con tu cuenta de superadministrador.</p>
+            <ng-container *ngTemplateOutlet="accountCard" />
+          </section>
+        } @else if (admin()) {
+          @defer (on immediate) {
+            <app-admin />
+          } @placeholder { <p class="page" role="status">Cargando panel…</p> }
+          @error { <p class="page" role="alert">No se pudo cargar el panel. Recargá la aplicación.</p> }
+        } @else {
+          <section class="page">
+            <h1>Administración de FitBox</h1>
+            <p role="status">{{ admin() === null ? 'Verificando acceso. Necesitás conexión para abrir el panel.' : 'Esta cuenta no tiene permisos de superadministrador.' }}</p>
+            <button type="button" class="btn btn-secondary" (click)="navigate('profile')">Ir a Perfil y datos</button>
+          </section>
+        }
+      }
       @case ('profile') {
         <section class="page" aria-labelledby="profile-title">
           <header class="page-head">
             <p class="eyebrow">{{ sync.account() ? 'Tu cuenta' : 'Sin cuenta' }}</p>
             <h1 id="profile-title">Perfil y datos</h1>
             <p class="lead">{{ sync.account() ? 'Tus datos se guardan en este dispositivo y en tu cuenta.' : 'Tus datos se guardan en este dispositivo.' }}</p>
+            @if (admin()) {
+              <button class="btn btn-primary" type="button" (click)="navigate('admin')"><app-icon name="chart" />Superadministrador</button>
+            }
           </header>
 
           <div class="grid-2">
