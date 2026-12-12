@@ -14,3 +14,13 @@ Destino preparado: servidor Linux, Node 24, MySQL compatible con las migraciones
 La marca se selecciona por `?marca=`, subdominio o preferencia local. El primer acceso de cada dominio debe mostrar la marca esperada sin parámetros. Los subdominios diferentes separan los datos locales; una cuenta puede conservar sus datos al ingresar en otra marca porque la API es compartida. Si se necesita aislamiento entre gimnasios también en cuentas, hace falta un modelo de organizaciones, fuera de B-21.
 
 Para Graphik (B-20) faltan el archivo webfont y la licencia entregados por Qivox. La variante actual utiliza Inter 800, según `docs/DESIGN.md`. El cambio de fuente se hará cuando estén disponibles; no se copian fuentes de la web pública.
+
+## Primer despliegue en Temacy
+
+En la revisión del 12 de diciembre de 2026, `cloud.fitbox.temacy.ar` resolvía a la misma IP que `temacy.ar`. El servidor Nginx redirigía las solicitudes HTTP al sitio de Temacy y el certificado HTTPS no cubría el subdominio.
+
+1. Confirmar en Route 53 que el subdominio apunta al servidor elegido. Si queda en el servidor actual, se puede mantener la resolución existente. Un registro A para el nombre exacto permite fijar el destino.
+2. Preparar el build en `/srv/fitapp/dist` y una base propia para la app. Configurar la API en `127.0.0.1:3401` con `COOKIE_SECURE=true`. Comprobar que ese puerto esté libre antes de iniciar el servicio. El nombre propuesto usa la marca FitApp por defecto.
+3. Crear `/var/www/fitbox-acme` y habilitar `deploy/nginx-fitbox-http.conf` como sitio independiente en Nginx. Validar con `sudo nginx -t` antes de recargar.
+4. Emitir el certificado con `sudo certbot certonly --webroot -w /var/www/fitbox-acme -d cloud.fitbox.temacy.ar`. Habilitar `deploy/nginx-fitbox-https.conf` una vez emitido el certificado. Si Nginx usa otro directorio de certificados, ajustar las dos rutas antes de validar y recargar.
+5. Comprobar HTTPS, `/api/health`, registro e ingreso con una cuenta de prueba, sincronización y manifiesto. Verificar también la renovación del certificado y la recarga de Nginx tras renovarlo.
