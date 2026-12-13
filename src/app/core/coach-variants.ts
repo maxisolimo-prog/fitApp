@@ -1,4 +1,5 @@
 import { seedExercises } from './seed';
+import { normalizeProgressNumbers } from './progress-speech-numbers';
 import { normalizeSearch } from './routine-library';
 
 const variations = [
@@ -40,8 +41,17 @@ export function withVariant(raw:string,answer:string){
   const question=variantQuestion(raw);
   const group=variations.find(g=>g.family.test(plain(raw)));
   if(!group||!question)return;
-  const response=plain(answer).replace(/^(?:era |fue |la |el )/,'').replace(/^(?:en |con |de )/,'');
+  // Only attach sets to an explicit log entry. Never turn a history query into a new log.
+  const detail=normalizeProgressNumbers(normalizeSearch(answer).replace(/\s+/g,' ').trim())
+    .match(/^(.+?)(?:, *| +)(\d+) *(?:series? de |x *|por )(\d+)(?: (?:reps?|repeticiones))?\.?$/);
+  let suffix='';
+  if(detail){
+    const entry=normalizeProgressNumbers(normalizeSearch(raw)).replace(group.family,'@');
+    if(!/^(?:hoy )?(?:hice |meti |anota |anotame |registre )?@ (?:con |a )?\d+(?:[.,]\d+)? *(?:kg|kilos?|kilogramos?)\.?$/.test(entry))return;
+    suffix=' '+detail[2]+'x'+detail[3];
+  }
+  const response=plain(detail?.[1]??answer).replace(/^(?:era |fue |la |el )/,'').replace(/^(?:en |con |de )/,'');
   const matches=group.options.filter(([id,...terms])=>plain(exercise(id).name)===response||terms.includes(response));
   if(matches.length!==1)return;
-  return normalizeSearch(raw).replace(group.family,exercise(matches[0][0]).name);
+  return normalizeSearch(raw).replace(group.family,exercise(matches[0][0]).name)+suffix;
 }

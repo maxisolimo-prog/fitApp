@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { seedExercises } from '../src/app/core/seed';
 import { variantQuestion, withVariant } from '../src/app/core/coach-variants';
+import { prepareBatch } from '../src/app/core/coach-actions';
 import { coachTurn } from '../src/app/core/coach-dialogue';
 import { allowed, type Policy } from '../src/app/core/coach-engine';
 
@@ -30,6 +31,22 @@ test('B-88 · el catálogo desambigua sin perder carga, máximos ni decimales',(
   }
   assert.equal(variantQuestion('Me duele al hacer remo'),undefined);
   assert.equal(variantQuestion('Hice remo en polea con 10 kg'),undefined);
+});
+
+test('B-88 · se puede aclarar la variante y dictar las series en el mismo mensaje',()=>{
+  for(const answer of ['En polea, 3 series de 10','polea 3x10','en polea tres series de diez repeticiones']){
+    const full=withVariant('Hice remo con 22,5 kg',answer);
+    assert.ok(full);
+    const batch=prepareBatch(full);
+    assert.ok(batch&&typeof batch!=='string');
+    assert.equal(batch.exerciseId,'seated-row');
+    assert.equal(batch.weight,22.5);
+    assert.deepEqual(batch.reps,[10,10,10]);
+  }
+  for(const msg of ['¿Mejoré en remo?','Hice remo 2x8 con 20 kg','Hice remo con 20 kg por lado','Ayer hice remo con 20 kg']){
+    assert.equal(withVariant(msg,'polea, 3 series de 10'),undefined);
+  }
+  assert.equal(withVariant('Hice remo con 20 kg','polea o barra, 3x10'),undefined);
 });
 
 test('B-88 · preguntas y comparaciones mantienen la intención de lectura',()=>{
