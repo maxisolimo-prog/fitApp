@@ -27,6 +27,14 @@ interface Friend {choice?:{objective:string;available:number};common?:{objective
  input,select{width:100%;min-width:0;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
  progress{width:100%;accent-color:var(--strong)}
  button{cursor:pointer}small{line-height:1.5}img{margin:auto;width:190px;max-width:100%}
+ .identity{display:grid;gap:2px;min-width:0}
+ .identity small,.friend small{color:var(--muted)}
+ .friend{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:2px 10px;padding:12px;border:1px solid var(--line);background:var(--surface);border-radius:14px;text-align:left;color:inherit;font:inherit;overflow-wrap:anywhere}
+ .friend strong,.friend small{display:block}
+ .avatar{display:grid;place-items:center;border-radius:50%;background:var(--ink);color:var(--bg);width:40px;height:40px;font-weight:700;text-transform:uppercase;grid-row:1/3}
+ .friend .action{grid-column:2;color:inherit;text-decoration:underline;text-underline-offset:3px}
+ .arrow{font-size:22px;grid-column:3;grid-row:1/3}
+ .invite{border-left:4px solid var(--strong)}
  .alert{position:sticky;top:68px;padding:10px;background:var(--accent);color:var(--on-accent);z-index:1}
  `]
 })
@@ -80,6 +88,10 @@ export class GymComponent implements OnDestroy {
    return what&&!this.preferences()[key]&&!this.preferences()[f.id]&&!this.preferences()[what]?{what,key}:null;
  }
  readNotice(f:Friend,e:Match){const n=this.alert(f,e);if(n)this.mark(n.key);}
+ changeInvite(action:'invite'|'revoke'){
+   const prompt=action==='invite'?'¿Crear otro enlace? El anterior dejará de funcionar.':'¿Revocar el enlace? Ya no podrán usarlo para vincularse.';
+   if(confirm(prompt))void this.run(action);
+ }
  goTo(id:string){
    document.getElementById('gym-'+id)?.scrollIntoView({block:'center'});
  }
@@ -133,7 +145,7 @@ export class GymComponent implements OnDestroy {
      if(action!=='list'){
        const data=await this.call(action,{...args,...(['join','preview'].includes(action)?{token:this.pending}:{})});
        if(action==='preview'){this.preview.set(data.name);this.message.set('');}
-       if(action==='join'){this.dismiss();this.message.set('¡Listo! Ya son GymBros.');}
+       if(action==='join'){const name=this.preview();this.dismiss();this.box().nativeElement.scrollTop=0;this.message.set('¡Listo! '+name+' y vos ya son GymBros.');}
        if(action==='invite'){
          const url=location.origin+'/#gymbro='+data.token;
          this.url.set(url);
@@ -150,7 +162,10 @@ export class GymComponent implements OnDestroy {
      this.notices.set(data.notices);
      if(action==='choice')delete this.drafts[(args as {link:string}).link];
      if(action==='createGroup')this.chosen=[];
-     if(this.invited()&&data.list.some((f:Friend)=>!f.blocked&&!this.friends().some(x=>x.id===f.id)))this.message.set('¡Aceptaron tu invitación!');
+     if(this.invited()&&!data.invited&&this.refreshed()&&action==='list'){
+       const added=data.list.filter((f:Friend)=>!f.blocked&&!this.friends().some(x=>x.id===f.id));
+       if(added.length===1){this.message.set(added[0].name+' y vos ya son GymBros.');this.box().nativeElement.scrollTop=0;}
+     }
      this.friends.set(data.list);this.invited.set(data.invited);
      if(!data.invited){this.url.set('');this.qr.set('');}
      this.refreshed.set(new Date().toLocaleTimeString('es-AR'));

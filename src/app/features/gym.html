@@ -7,7 +7,7 @@
  <button class="btn btn-primary" (click)="access.emit('login')">Ingresar</button>
  <button class="btn btn-secondary" (click)="access.emit('register')">Crear cuenta</button>
 } @else {
- <small>Solo compartís tu nombre y las actividades que aceptes. Tus medidas, notas y cargas quedan privadas.</small>
+ <div class="identity"><small>Cuenta activa · Solo vos ves tu correo</small><strong>{{owner}}</strong></div>
  @if(preview()){
   <section><h3>{{preview()}} quiere ser tu GymBro</h3>
   <button class="btn btn-primary" (click)="run('join')">Aceptar invitación</button>
@@ -17,23 +17,35 @@
   <section aria-label="Compañeros vinculados">
    <div class="row"><h3>Compañeros ({{linked().length}})</h3><button class="link" [disabled]="busy()" (click)="run('list')">Actualizar</button></div>
    @for(f of linked();track f.id){
-    <button class="btn btn-secondary" (click)="goTo(f.id)">{{f.name}} · Ver actividades →</button>
-   } @empty {<p>Todavía no tenés compañeros vinculados.</p>}
-   @if(invited()){<strong>Invitación pendiente</strong><small>Tu compañero tiene que abrir el último enlace, ingresar y tocar «Aceptar invitación». Cuando lo haga, aparecerá acá.</small>}
+    <button class="friend" [attr.aria-label]="f.name+' · Ver actividades →'" (click)="goTo(f.id)">
+     <span class="avatar" aria-hidden="true">{{f.name.trim().charAt(0)}}</span>
+     <span><strong>{{f.name}}</strong><small>✓ Vínculo confirmado</small></span>
+     <span class="arrow" aria-hidden="true">→</span>
+     <small class="action">Ver actividades</small>
+    </button>
+   } @empty {<p>Todavía no tenés compañeros en esta cuenta.</p>}
+   @if(!linked().length&&!invited()){<small>Si ya invitaste a alguien, verificá que estés usando la misma cuenta con la que creaste el enlace.</small>}
    <small>Actualizado {{refreshed()}}</small>
   </section>
  } @else if(!busy()){<button class="link" (click)="run('list')">Actualizar</button>}
- <button class="btn btn-primary" [disabled]="busy()" (click)="run('invite')">{{invited()?'Reemplazar enlace de invitación':'Invitar GymBro'}}</button>
  @if(invited()){
-  <article><small>El enlace sirve una sola vez durante 48 horas. Compartilo solo con tu compañero.</small>
+  <article class="invite">
+   <strong>Invitación pendiente</strong>
+   <small>El enlace dura 48 horas y sirve una sola vez. Tu compañero debe ingresar y tocar «Aceptar invitación».</small>
   @if(url()){
     <img [src]="qr()" alt="QR de invitación">
     <input readonly [value]="url()" aria-label="Enlace de invitación" (click)="$any($event.target).select()">
     <div class="row"><a class="btn btn-primary" [href]="whatsapp()" target="_blank" rel="noopener noreferrer">WhatsApp</a>
     <button class="btn btn-secondary" (click)="copy()">Copiar enlace</button></div>
   }
-  <button class="link" (click)="run('revoke')">Revocar enlace</button></article>
+  <div class="row">
+   <button class="link" [disabled]="busy()" (click)="changeInvite('invite')">Reemplazar enlace</button>
+   <button class="link" [disabled]="busy()" (click)="changeInvite('revoke')">Revocar enlace</button>
+  </div></article>
+ } @else if(refreshed()){
+  <button class="btn btn-primary" [disabled]="busy()" (click)="run('invite')">Invitar GymBro</button>
  }
+ <small>Compartís tu nombre y las actividades que aceptes. Tus medidas, notas y cargas quedan privadas.</small>
 
  @if(sync.status()!=='synced'){<small>Puede haber cambios pendientes de sincronización. El marcador refleja lo recibido por FitBox.</small>}
  @if(friends().length||notices().length){
