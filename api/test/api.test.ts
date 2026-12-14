@@ -994,8 +994,8 @@ test('GymBro · invitación única, privacidad, reto, sesión y bloqueo',async()
   assert.equal((await call(b,'preview',invite)).status,200);
   assert.equal((await call(b,'join',invite)).status,200);
   assert.equal((await call(c,'join',invite)).status,409);
-  const peer=async(u:Client)=>(await call(u,'list')).data.list[0];
-  const link=(await peer(b)).id;
+  const link=(await call(b,'list')).data.list[0].id;
+  const peer=async(u:Client)=>(await call(u,'list')).data.list.find((p:any)=>p.id===link);
   assert.equal((await call(a,'rank',{link,enabled:true})).status,200);
   assert.equal((await peer(b)).ranking,false);
   assert.equal((await call(b,'rank',{link,enabled:true})).status,200);
@@ -1097,7 +1097,7 @@ test('GymBro · invitación única, privacidad, reto, sesión y bloqueo',async()
   assert.equal((await call(b,'block',{link})).status,200);
   assert.deepEqual(await groups(c),[]);
   await call(a,'unlink',{link:links.find((id:string)=>id!==link)});
-  assert.equal(await peer(a),undefined);
+  assert.deepEqual((await call(a,'list')).data.list,[]);
   assert.equal((await call(a,'unlink',{link})).status,409);
   assert.equal((await call(a,'join',(await call(b,'invite')).data)).status,409);
   assert.equal((await call(b,'unlink',{link})).status,200);
