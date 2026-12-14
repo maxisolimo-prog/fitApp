@@ -26,7 +26,52 @@
  }
  <div class="row"><small>{{refreshed()?'Actualizado '+refreshed():''}}</small><button class="link" (click)="run('list')">Actualizar</button></div>
  @if(friends().length){
-  <details><summary>Avisos en este dispositivo</summary>
+  @if(friends().length>=2){
+   <details><summary>Crear competencia grupal</summary>
+    <p>Elegí de 2 a 7 compañeros. Gana quien sume más días con sesiones completas, hora argentina.</p>
+    @for(f of friends();track f.id){
+      @if(!f.blocked){<button class="btn" [class.btn-primary]="chosen.includes(f.id)" [class.btn-secondary]="!chosen.includes(f.id)" [attr.aria-pressed]="chosen.includes(f.id)" (click)="toggle(f.id)">{{chosen.includes(f.id)?'✓ ':''}}{{f.name}}</button>}
+    }
+    <label>Duración en días<input type="number" min="1" max="90" [(ngModel)]="groupDays"></label>
+    <small>Al aceptar todos, el grupo verá nombres y puntos. Si alguien sale se cancela para todos.</small>
+    <button class="btn btn-primary" [disabled]="chosen.length<2||chosen.length>7||busy()" (click)="run('createGroup',{links:chosen,days:groupDays})">Invitar al grupo</button>
+   </details>
+  }
+  @for(g of groups();track g.id){
+    <article>
+      <strong>Competencia de {{g.host}} · {{g.days}} días</strong>
+      <small>{{g.done?'Finalizó':g.active?'Cierre':'Invitación hasta'}} {{date(g.ends)}} {{g.done?'':' · '+countdown(g.ends)}}</small>
+      @if(g.active){
+       @for(member of g.board;track $index){
+        <div class="row"><b>{{member.name}}</b><span>{{member.count}} días {{g.done&&member.count===g.board[0].count?' · 1º':''}}</span></div>
+       }
+      }@else{
+        <p>Aceptaron {{g.ready}} de {{g.total}}. Al empezar se compartirán tu nombre y tus puntos con el grupo. Gana quien sume más días con una sesión completa, hora argentina. Si alguien sale, se cancela para todos.</p>
+        @if(!g.accepted){<button class="btn btn-primary" (click)="run('joinGroup',{group:g.id})">Aceptar competencia</button>}
+      }
+      @if(!g.done){<button class="link" (click)="groupCancel(g.id)">Cancelar para todos</button>}
+    </article>
+  }
+  <details><summary>Historial de notificaciones</summary>
+   @for(f of friends();track f.id){
+    @for(e of f.events;track e.id){
+     @if(!e.own||e.active){
+      <button class="link" (click)="goTo(e.id)">{{alert(f,e)?'Nuevo · ':''}}{{f.name}} · {{modes[e.kind]}} · {{e.done?'Cerrado':e.active?'Aceptado':'Invitación'}}</button>
+     }
+    }
+   }
+  </details>
+  <details><summary>Historial de medallas</summary>
+   <small>Una medalla por victoria o meta compartida en las últimas 100 actividades de cada vínculo activo.</small>
+   @for(f of friends();track f.id){
+    @for(e of f.events;track e.id){
+     @if(e.done&&e.active&&(result(e)==='Ganaste'||result(e)==='¡Meta lograda!')){
+      <p>🏅 {{modes[e.kind]}} · {{f.name}} · {{date(e.ends)}}</p>
+     }
+    }
+   }
+  </details>
+  <details><summary>Preferencias de avisos de tu cuenta</summary>
    @for(type of ['Invitación','Aceptación','Sesión completa','Cierre'];track type){
     <button class="link" (click)="mark(type,!preferences()[type])">{{preferences()[type]?'Activar':'Silenciar'}} · {{type}}</button>
    }
@@ -37,7 +82,7 @@
   @if(f.blocked){<button class="link" (click)="run('unlink',{link:f.id})">Desbloquear</button>}
   @else{
    @let results=medals(f);
-   @if(f.ranking){<section><strong>Ranking privado · victorias</strong>Vos {{results.wins}} · {{f.name}} {{results.losses}}<small>Últimas 12 actividades. Cada duelo ganado suma una victoria. Los empates no suman.</small></section>}
+   @if(f.ranking){<section><strong>Ranking privado · victorias</strong>Vos {{results.wins}} · {{f.name}} {{results.losses}}<small>Últimas 100 actividades. Cada duelo ganado suma una victoria. Los empates no suman.</small></section>}
    <button class="btn btn-primary" (click)="editing=editing===f.id?'':f.id">{{editing===f.id?'Cerrar propuesta':'Retar o entrenar juntos'}}</button>
    @if(editing===f.id){
     <section>
@@ -58,10 +103,10 @@
     <button class="btn btn-primary" [disabled]="busy()" (click)="send(f.id)">Enviar propuesta</button></section>
    }
    @for(e of f.events;track e.id){
-    <section>
+    <section [id]="'gym-'+e.id">
     @if(alert(f,e);as notice){<div class="row"><b>Nuevo · {{notice.what}}</b><button class="link" (click)="mark(notice.key)">Marcar leído</button></div>}
     <strong>{{modes[e.kind]}} · {{e.done?(e.active?'Finalizado':'Vencido'):e.active?'En curso':e.own?'Enviado':'Te invitaron'}}</strong>
-    <small>{{e.active?'Cierre':'Invitación hasta'}} {{date(e.ends)}}</small>
+    <small>{{e.active?'Cierre':'Invitación hasta'}} {{date(e.ends)}} {{e.done?'':' · '+countdown(e.ends)}}</small>
     @if(e.details.routine;as r){
       <details><summary>{{r.name}} · {{r.exercises.length}} ejercicios</summary>
       @for(s of r.exercises;track $index){<small>{{title(s.exerciseId)}} · {{s.sets}} × {{s.durationSeconds?s.durationSeconds+' s':s.reps+' rep'}} · {{s.restSeconds}} s de descanso</small>}</details>

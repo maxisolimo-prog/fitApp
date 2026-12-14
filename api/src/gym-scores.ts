@@ -15,7 +15,7 @@ export async function score(db:PoolConnection,uid:number,e:RowDataPacket){
       count:sets.filter(s=>s.completed).length,
       exercise:sets[0].is_active?seedExercises.find(x=>x.id===next?.exercise_id)?.name:undefined};
   }
-  const rules=JSON.parse(e.details);
+  const rules=JSON.parse(e.details??'{}');
   if(e.kind==='streak'){
     const weeks=await rows(db,`SELECT FLOOR(TIMESTAMPDIFF(SECOND,?,w.finished_at)/604800) n,
       COUNT(DISTINCT DATE(DATE_SUB(w.finished_at,INTERVAL 3 HOUR))) AS hits

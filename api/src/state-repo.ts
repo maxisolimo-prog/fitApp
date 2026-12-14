@@ -1,6 +1,7 @@
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import type { FitnessLevel, Profile, Routine, RoutineCategory, ScheduledWorkout, TrainingFocus, TrainingPlace, WeightRecord, Workout, WorkoutSet } from '../../src/app/core/models.ts';
 import { STATE_VERSION, validateState, type FitAppState } from '../../src/app/core/workout-utils.ts';
+import {groups} from './gym-groups.ts';
 import {closeGymEvents} from './gym-scores.ts';
 import { fromSqlDateTime, toSqlDateTime, transaction } from './db.ts';
 
@@ -144,6 +145,7 @@ export async function saveState(pool: Pool, userId: number, baseRevision: number
     if (current !== baseRevision) return { ok: false, conflict: await loadState(db, userId) };
 
     await closeGymEvents(db,userId);
+    await groups(db,userId,true);
     // Children go with ON DELETE CASCADE.
     for (const table of ['routines', 'workouts', 'scheduled_workouts', 'weekly_plan', 'weight_records', 'favorite_exercises', 'training_programs']) {
       await db.query(`DELETE FROM ${table} WHERE user_id = ?`, [userId]);

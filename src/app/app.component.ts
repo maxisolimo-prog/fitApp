@@ -26,6 +26,7 @@ import { WeightProgressComponent } from './features/weight-progress.component';
 import { ProgressChatComponent } from './features/progress-chat.component';
 import { suggestStarterWeek } from './core/starter-week';
 import { MIN_PASSWORD_LENGTH } from './core/account-password';
+import {GymLiveComponent} from './features/gym-live';
 import { GymComponent } from './features/gym';
 import { TrainingTeamComponent } from './features/training-team.component';
 import { TrainingInboxComponent } from './features/training-inbox.component';
@@ -57,7 +58,7 @@ function loadCoachFabPlace(): CoachFabPlace | null {
 
 @Component({
   selector:'app-root', standalone:true,
-  imports:[GymComponent, CommonModule, FormsModule, IconComponent, RoutineEditorComponent, ExerciseDetailComponent, ExerciseThumbComponent, ExerciseFavoriteComponent, BodySpriteComponent, WeeklyMusclesComponent, TrainingProgramComponent, WeightProgressComponent, ProgressChatComponent, TrainingTeamComponent, TrainingInboxComponent, AdminComponent],
+  imports:[GymLiveComponent,GymComponent, CommonModule, FormsModule, IconComponent, RoutineEditorComponent, ExerciseDetailComponent, ExerciseThumbComponent, ExerciseFavoriteComponent, BodySpriteComponent, WeeklyMusclesComponent, TrainingProgramComponent, WeightProgressComponent, ProgressChatComponent, TrainingTeamComponent, TrainingInboxComponent, AdminComponent],
   templateUrl:'./app.component.html'
 })
 export class AppComponent implements OnDestroy {
@@ -350,7 +351,8 @@ export class AppComponent implements OnDestroy {
   readonly sync = inject(SyncService);
   readonly admin = signal<boolean | null>(null);
   readonly gym=signal(false);
-  openGym(){this.accountMenu.set(false);this.gym.set(true);}
+  gymRoutine='';
+  openGym(routine=''){this.gymRoutine=routine;this.accountMenu.set(false);this.gym.set(true);}
   readonly accountMenu = signal(false);
   readonly studentsRequest = signal(0);
 

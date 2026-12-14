@@ -1,6 +1,6 @@
 @defer(when gym()){
   @if(gym()){
-    <app-gym (close)="gym.set(false)" (access)="gym.set(false);openAccess($event)" (start)="gym.set(false);navigate('workout')"/>
+    <app-gym [initial]="gymRoutine" (close)="gym.set(false)" (access)="gym.set(false);openAccess($event)" (start)="gym.set(false);navigate('workout')"/>
   }
 }
 <a class="skip-link" href="#contenido" [attr.inert]="sheetOpen() || confirmation() || sync.conflict() ? '' : null" (click)="skipToContent($event)">Saltar al contenido</a>
@@ -379,6 +379,7 @@
                 </ul>
                 <div class="actions">
                   <button type="button" class="btn btn-primary detail-start" (click)="start(routine)"><app-icon name="play" />{{ store.activeWorkout() ? 'Ir a la sesión' : 'Empezar' }}</button>
+                  @if(brand.id==='fitapp'){<button class="btn btn-secondary" (click)="openGym(routine.id)">Entrenar con GymBro</button>}
                   <button type="button" class="btn btn-secondary" (click)="planRoutine(routine)"><app-icon name="calendar" />Agendar</button>
                   <button type="button" class="btn btn-secondary" (click)="openWeeklySchedule(routine.id)">Rutina fija semanal</button>
                   <button type="button" class="btn btn-secondary" (click)="editRoutine(routine)"><app-icon name="edit" />{{ routine.custom ? 'Editar' : 'Personalizar' }}</button>
@@ -503,6 +504,9 @@
                 <div><dt>Tiempo</dt><dd class="tabular">{{ clock(elapsed()) }}</dd></div>
               </dl>
             </header>
+            @if(brand.id==='fitapp'&&sync.account()&&active.routineId.startsWith('gym-')){
+              <app-gym-live [routine]="active.routineId"/>
+            }
             <div class="workout-save">
               <p class="tabular" aria-live="polite"><strong>{{ completedSets() }}/{{ active.sets.length }}</strong> <span>series completas</span></p>
               <button type="button" class="btn btn-primary" [disabled]="!active.sets.length" (click)="finish()"><app-icon name="check" />Terminar y guardar</button>

@@ -1,3 +1,4 @@
+import {groups,groupAction} from './gym-groups.ts';
 import {score} from './gym-scores.ts';
 import { Router } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
@@ -25,6 +26,23 @@ export function gymRoutes(pool:Pool,scale:number){
     const {action,token,link,event,kind,goal,days,routineId}=req.body??{};
     try{
       const result=await transaction(pool,async db=>{
+        if(['createGroup','cancelGroup','joinGroup'].includes(action)){
+          check(await groupAction(db,me,req.body),'Revisá participantes, permisos y plazo. Podés organizar hasta 5 retos simultáneos.');return {};
+        }
+        if(action==='pref'){
+          const {key,enabled}=req.body;
+          check(typeof key==='string'&&/^(?:[a-f0-9]{32})?(?:Invitación|Aceptación|Sesión completa|Cierre|Grupo)?$/.test(key)&&key.length&&typeof enabled==='boolean');
+          await db.query(enabled?'INSERT IGNORE INTO gym_settings VALUES(?,?)':'DELETE FROM gym_settings WHERE user_id=? AND pref=?',[me,key]);return {};
+        }
+        if(action==='live'){
+          check(typeof event==='string'&&typeof req.body.paused==='boolean');
+          const [e]=await rows(db,`SELECT e.*,IF(l.a=?,l.b,l.a) peer FROM gym_events e JOIN gym_links l ON e.link_id=l.id
+             WHERE (l.a=? OR l.b=?) AND l.blocked_by IS NULL AND e.id=? AND e.kind='session' AND e.started IS NOT NULL AND e.ends>UTC_TIMESTAMP(3)`,me,me,me,event);
+          check(e);
+          await db.query('INSERT INTO gym_presence VALUES(?,?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE paused=VALUES(paused),seen=VALUES(seen)',[event,me,req.body.paused]);
+          const [presence]=await rows(db,'SELECT paused,TIMESTAMPDIFF(SECOND,seen,UTC_TIMESTAMP(3)) age FROM gym_presence WHERE event_id=? AND user_id=?',event,e.peer);
+          return {partner:await score(db,e.peer,e),age:presence?.age??null,paused:!!presence?.paused};
+        }
         if(action==='invite'){
           const value=id();
           await db.query('INSERT INTO gym_invites VALUES(?,?,UTC_TIMESTAMP(3)+INTERVAL 48 HOUR) ON DUPLICATE KEY UPDATE digest=VALUES(digest),expires=VALUES(expires)',[me,digest(value)]);
@@ -48,7 +66,7 @@ export function gymRoutes(pool:Pool,scale:number){
           const list=[];
           for(const p of partners){
             const events=[];
-            if(!p.blocked_by)for(const e of await rows(db,`SELECT *,ends<=UTC_TIMESTAMP(3) done FROM gym_events WHERE link_id=? ORDER BY ends DESC LIMIT 12`,p.id)){
+            if(!p.blocked_by)for(const e of await rows(db,`SELECT *,ends<=UTC_TIMESTAMP(3) done FROM gym_events WHERE link_id=? ORDER BY ends DESC LIMIT 100`,p.id)){
               let scores;
               if(e.started){
                 scores=e.final_scores?JSON.parse(e.final_scores):{[me]:await score(db,me,e),[p.peer]:await score(db,p.peer,e)};
@@ -59,11 +77,16 @@ export function gymRoutes(pool:Pool,scale:number){
             }
             list.push({opted:!!p.opted,ranking:!!p.ranking,id:p.id,name:p.name||'Atleta',blocked:!!p.blocked_by,events});
           }
-          return {list,invited:!!(await rows(db,'SELECT owner_id FROM gym_invites WHERE owner_id=? AND expires>UTC_TIMESTAMP(3)',me)).length};
+          const settings=await rows(db,'SELECT pref FROM gym_settings WHERE user_id=?',me);
+          return {list,groups:await groups(db,me),prefs:Object.fromEntries(settings.map(s=>[s.pref,true])),invited:!!(await rows(db,'SELECT owner_id FROM gym_invites WHERE owner_id=? AND expires>UTC_TIMESTAMP(3)',me)).length};
         }
         check(typeof link==='string');
         const [pair]=await rows(db,'SELECT * FROM gym_links WHERE id=? AND (a=? OR b=?) FOR UPDATE',link,me,me);
         check(pair);
+        if(action==='unlink'||action==='block'){
+          check(!pair.blocked_by||pair.blocked_by===me);
+          await db.query('DELETE g FROM gym_groups g JOIN gym_members x ON g.id=x.group_id JOIN gym_members y ON g.id=y.group_id WHERE x.user_id=? AND y.user_id=?',[pair.a,pair.b]);
+        }
         if(action==='unlink'){
           check(!pair.blocked_by||pair.blocked_by===me);
           await db.query('DELETE FROM gym_links WHERE id=?',[link]);return {};

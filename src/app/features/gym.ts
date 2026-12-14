@@ -1,4 +1,4 @@
-import {Component, ElementRef, OnDestroy, afterNextRender, inject, output, signal, viewChild} from '@angular/core';
+import {Component, ElementRef, OnDestroy, afterNextRender, input, inject, output, signal, viewChild} from '@angular/core';
 import {title} from '../core/coach-actions';
 import {FormsModule} from '@angular/forms';
 import {WorkoutStore} from '../core/workout-store';
@@ -31,6 +31,15 @@ interface Friend {opted:boolean;ranking:boolean;name:string;id:string;blocked:bo
  `]
 })
 export class GymComponent implements OnDestroy {
+ readonly initial=input('');
+ readonly groups=signal<{id:string;host:string;days:number;ends:string;accepted:boolean;active:boolean;done:boolean;total:number;ready:number;board:{name:string;count:number}[]}[]>([]);
+ groupDays=30;chosen:string[]=[];
+ toggle(id:string){this.chosen=this.chosen.includes(id)?this.chosen.filter(x=>x!==id):[...this.chosen,id];}
+ countdown(ends:string){
+   const m=Math.max(0,Math.ceil((Date.parse(ends)-Date.now())/60000));
+   return m>=1440?Math.floor(m/1440)+' d '+Math.floor(m%1440/60)+' h':Math.floor(m/60)+' h '+m%60+' min';
+ }
+ groupCancel(group:string){if(confirm('¿Cancelar el reto para todo el grupo?'))void this.run('cancelGroup',{group});}
  readonly title=title;
  cancel(link:string,event:string){if(confirm('¿Cancelar esta actividad para ambos?'))void this.run('cancel',{link,event});}
  private box=viewChild.required<ElementRef<HTMLDialogElement>>('box');
@@ -49,15 +58,14 @@ export class GymComponent implements OnDestroy {
  readonly qr=signal('');
  readonly refreshed=signal('');
  readonly preferences=signal<Record<string,boolean>>({});
- private key='gym.prefs.'+this.owner;
- mark(key:string,enabled=true){
-   this.preferences.update(old=>({...old,[key]:enabled}));
-   try{localStorage.setItem(this.key,JSON.stringify(this.preferences()));}catch{}
- }
+ mark(key:string,enabled=true){void this.run('pref',{key,enabled});}
  alert(f:Friend,e:Match){
    const what=e.done&&e.active?'Cierre':!e.active&&!e.own&&!e.done?'Invitación':e.active&&e.other?.status==='Finalizó'?'Sesión completa':e.active&&e.own?'Aceptación':'';
    const key=e.id+what;
    return what&&!this.preferences()[key]&&!this.preferences()[f.id]&&!this.preferences()[what]?{what,key}:null;
+ }
+ goTo(id:string){
+   document.getElementById('gym-'+id)?.scrollIntoView({block:'center'});
  }
  medals(f:Friend){
    let wins=0,losses=0,teams=0;
@@ -79,10 +87,11 @@ export class GymComponent implements OnDestroy {
  private controller=new AbortController();
  constructor(){
    afterNextRender(()=>{
-     try{this.preferences.set(JSON.parse(localStorage.getItem(this.key)||'{}')||{});}catch{}
+
      this.box().nativeElement.showModal();
      if(!this.owner)return;
-     this.routine=this.store.routines()[0]?.id??'';
+     this.routine=this.initial()||this.store.routines()[0]?.id||'';
+     if(this.initial())this.choose('session');
      void this.run(this.pending?'preview':'list');
      this.timer=setInterval(()=>{if(!document.hidden&&!this.running)void this.run('list',{},true);},12000);
    });
@@ -120,12 +129,15 @@ export class GymComponent implements OnDestroy {
      }
      const data=await this.call('list');
      if(this.owner!==this.sync.account())return;
+     this.preferences.set(data.prefs);
+     this.groups.set(data.groups);
+     if(action==='createGroup')this.chosen=[];
      this.friends.set(data.list);this.invited.set(data.invited);
      if(!data.invited){this.url.set('');this.qr.set('');}
      this.refreshed.set(new Date().toLocaleTimeString('es-AR'));
      if(quiet&&this.message().startsWith('Sin conexión'))this.message.set('');
    }catch(e){
-     this.friends.set([]);this.refreshed.set('');
+     this.friends.set([]);this.groups.set([]);this.refreshed.set('');
      this.message.set(e instanceof Error&&!(e instanceof TypeError)?e.message:'Sin conexión. Volvé a intentar.');
    }finally{this.busy.set(false);this.running=false;}
  }

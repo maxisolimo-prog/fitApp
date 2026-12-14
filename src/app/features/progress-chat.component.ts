@@ -215,8 +215,18 @@ export class ProgressChatComponent {
           if(['gain','reps','streak'].includes(e.kind))lines.push(friend.name+' · '+(e.mine.status||e.other.status||('Vos '+a+' y tu compañero '+b+' '+(e.kind==='gain'?'% de mejora':e.kind==='streak'?'semanas':'repeticiones')))+'.');
         }
       }
-      const suggestion=/rutina|entrenar juntos/.test(text)?'Elegí una rutina que ambos puedan hacer. En Mis GymBros elegí Entrenar juntos y revisá los ejercicios antes de enviar.':'Pueden acordar una meta en equipo y sumar días sin comparar cargas.';
-      this.social.set(/rutina|entrenar juntos/.test(text)?suggestion:lines.slice(0,4).join(' ')||suggestion);
+      const contacts=data.list.filter((f:{blocked:boolean})=>!f.blocked);
+      const recent=this.store.history().filter(w=>!w.partial&&w.finishedAt&&Date.parse(w.finishedAt)>Date.now()-28*86400000);
+      const habits=new Set(recent.map(w=>artDate(w.finishedAt!))).size;
+      const target=Math.min(7,Math.max(1,Math.round(habits/4)));
+      const candidate=this.store.routines().filter(r=>!r.id.startsWith('asignada-')).sort((a,b)=>
+        recent.filter(w=>w.routineId===b.id).length-recent.filter(w=>w.routineId===a.id).length||a.duration-b.duration)[0];
+      const shared=contacts.flatMap((f:typeof data.list[number])=>f.events).find((e:{kind:string;active:boolean;done:boolean})=>e.kind==='session'&&e.active&&!e.done);
+      const idea=shared?'Ya tienen una sesión aceptada de '+shared.details.routine.name+'. Pueden retomarla en Mis GymBros.':
+        candidate?'Podés proponer «'+candidate.name+'» ('+candidate.duration+' min). '+(recent.some(w=>w.routineId===candidate.id)?'Está entre tus rutinas más repetidas este mes.':'Es una de tus rutinas más cortas.')+' Confirmá si les sirven el tiempo y el equipo.':'Acuerden el equipo y el tiempo antes de compartir una rutina.';
+      const challenge=habits?'En 28 días entrenaste '+habits+' días. Como referencia, podés proponer '+target+' días en una semana y acordarlo con tu compañero.':'Todavía faltan sesiones propias para sugerir una meta. ¿Cuántos días tienen disponibles?';
+      for(const g of data.groups)if(g.active&&!g.done)lines.push('Grupo de '+g.host+' · '+g.board.map((m:{name:string;count:number})=>m.name+' '+m.count).join(', ')+'.');
+      this.social.set(!contacts.length?'Primero invitá a un compañero en Mis GymBros.':/rutina|entrenar juntos/.test(text)?idea:/sugeri|recomenda|propon/.test(text)?challenge:lines.slice(0,4).join(' ')||challenge);
       setTimeout(()=>{if(this.lookup===serial)this.social.set('');},30000);
     }catch{if(this.lookup===serial)this.social.set('No pude actualizar los retos. Volvé a probar con conexión.');}
   }
@@ -571,7 +581,7 @@ export class ProgressChatComponent {
   private interpret(raw:string):void {
     this.lookup++;this.social.set('');
     const prompt=normalize(raw);
-    if(this.brand.id==='fitapp'&&/gym ?bros?|cuanto nos falta|nuestro (?:reto|desafio)|entrenar juntos|como vamos en el reto/.test(prompt)&&!/(dolor|duele|molestia|lesion)/.test(prompt)){
+    if(this.brand.id==='fitapp'&&/gym ?bros?|cuanto nos falta|nuestro (?:reto|desafio)|reto en grupo|entrenar juntos|como vamos en el reto/.test(prompt)&&!/(dolor|duele|molestia|lesion)/.test(prompt)){
       void this.gymAnswer(prompt);return;
     }
     if(this.action(raw)||this.handleDialogue(raw)){
