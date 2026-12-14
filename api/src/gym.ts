@@ -1,0 +1,121 @@
+import {score} from './gym-scores.ts';
+import { Router } from 'express';
+import { createHash, randomBytes } from 'node:crypto';
+import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { requireAuth, rateLimit, type AuthedRequest } from './auth.ts';
+import { transaction } from './db.ts';
+import { loadState } from './state-repo.ts';
+import { seedExercises } from '../../src/app/core/seed.ts';
+
+const id=()=>randomBytes(16).toString('hex');
+const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
+class Invalid extends Error {}
+function check(value:unknown,message='La solicitud ya no está disponible. Actualizá e intentá de nuevo.'):asserts value {
+  if(!value)throw new Invalid(message);
+}
+async function rows(db:PoolConnection,sql:string,...args:unknown[]){
+  return (await db.query<RowDataPacket[]>(sql,args))[0];
+}
+export function gymRoutes(pool:Pool,scale:number){
+  const router=Router();
+  router.post('/',requireAuth(pool),rateLimit(45*scale,60000,r=>String((r as AuthedRequest).userId)),async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    if(req.get('X-FitBox-Brand')!=='fitapp'){res.sendStatus(403);return;}
+    const me=(req as AuthedRequest).userId!;
+    const {action,token,link,event,kind,goal,days,routineId}=req.body??{};
+    try{
+      const result=await transaction(pool,async db=>{
+        if(action==='invite'){
+          const value=id();
+          await db.query('INSERT INTO gym_invites VALUES(?,?,UTC_TIMESTAMP(3)+INTERVAL 48 HOUR) ON DUPLICATE KEY UPDATE digest=VALUES(digest),expires=VALUES(expires)',[me,digest(value)]);
+          return {token:value};
+        }
+        if(action==='revoke'){await db.query('DELETE FROM gym_invites WHERE owner_id=?',[me]);return {};}
+        if(action==='preview'||action==='join'){
+          check(typeof token==='string'&&/^[a-f0-9]{32}$/.test(token));
+          const [inv]=await rows(db,'SELECT owner_id,name FROM gym_invites JOIN users ON owner_id=users.id WHERE digest=? AND expires>UTC_TIMESTAMP(3) FOR UPDATE',digest(token));
+          check(inv&&inv.owner_id!==me,'El enlace venció, ya se usó o es tuyo.');
+          const a=Math.min(me,inv.owner_id),b=Math.max(me,inv.owner_id);
+          check(!(await rows(db,'SELECT id FROM gym_links WHERE a=? AND b=?',a,b)).length,'El vínculo ya existe o no está disponible.');
+          if(action==='preview')return {name:inv.name||'Atleta'};
+          await db.query('INSERT INTO gym_links (id,a,b) VALUES(?,?,?)',[id(),a,b]);
+          await db.query('DELETE FROM gym_invites WHERE owner_id=?',[inv.owner_id]);
+          return {};
+        }
+        if(action==='list'){
+          const partners=await rows(db,`SELECT l.id,IF(l.a=?,l.rank_a,l.rank_b) opted,l.rank_a AND l.rank_b AS ranking,u.name,u.id peer,l.blocked_by FROM gym_links l JOIN users u ON u.id=IF(l.a=?,l.b,l.a)
+            WHERE (l.a=? OR l.b=?) AND (blocked_by IS NULL OR blocked_by=?) ORDER BY u.name`,me,me,me,me,me);
+          const list=[];
+          for(const p of partners){
+            const events=[];
+            if(!p.blocked_by)for(const e of await rows(db,`SELECT *,ends<=UTC_TIMESTAMP(3) done FROM gym_events WHERE link_id=? ORDER BY ends DESC LIMIT 12`,p.id)){
+              let scores;
+              if(e.started){
+                scores=e.final_scores?JSON.parse(e.final_scores):{[me]:await score(db,me,e),[p.peer]:await score(db,p.peer,e)};
+                if(e.done&&!e.final_scores)await db.query('UPDATE gym_events SET final_scores=? WHERE id=? AND final_scores IS NULL',[JSON.stringify(scores),e.id]);
+              }
+              events.push({id:e.id,kind:e.kind,own:e.author===me,active:!!e.started,done:!!e.done,
+                ends:e.ends.replace(' ','T')+'Z',details:JSON.parse(e.details),mine:scores?.[me],other:scores?.[p.peer]});
+            }
+            list.push({opted:!!p.opted,ranking:!!p.ranking,id:p.id,name:p.name||'Atleta',blocked:!!p.blocked_by,events});
+          }
+          return {list,invited:!!(await rows(db,'SELECT owner_id FROM gym_invites WHERE owner_id=? AND expires>UTC_TIMESTAMP(3)',me)).length};
+        }
+        check(typeof link==='string');
+        const [pair]=await rows(db,'SELECT * FROM gym_links WHERE id=? AND (a=? OR b=?) FOR UPDATE',link,me,me);
+        check(pair);
+        if(action==='unlink'){
+          check(!pair.blocked_by||pair.blocked_by===me);
+          await db.query('DELETE FROM gym_links WHERE id=?',[link]);return {};
+        }
+        check(!pair.blocked_by);
+        if(action==='block'){
+          await db.query('DELETE FROM gym_events WHERE link_id=?',[link]);
+          await db.query('UPDATE gym_links SET blocked_by=? WHERE id=?',[me,link]);return {};
+        }
+        if(action==='rank'){
+          check(typeof req.body.enabled==='boolean');
+          await db.query('UPDATE gym_links SET '+(pair.a===me?'rank_a':'rank_b')+'=? WHERE id=?',[req.body.enabled,link]);
+          return {};
+        }
+        if(action==='offer'){
+          check(['session','duel','team','gain','reps','streak'].includes(kind));
+          check(!(await rows(db,'SELECT id FROM gym_events WHERE link_id=? AND kind=? AND ends>UTC_TIMESTAMP(3)',link,kind)).length,'Ya tienen una invitación o actividad de ese tipo.');
+          const key=id();
+          let details;
+          if(kind==='session'){
+            const r=(await loadState(db,me)).state?.routines.find(r=>r.id===routineId);
+            check(r,'Sincronizá la rutina antes de compartirla.');
+            details={days:1,routine:{...r,id:'gym-'+key,custom:true,description:'',exercises:r.exercises.map(s=>({...s,weight:0}))}};
+          }else if(kind==='reps'||kind==='gain'){
+            const movement=seedExercises.find(x=>x.id===req.body.exerciseId);
+            check(movement&&movement.tracking!=='duration'&&Number.isInteger(days)&&days>=1&&days<=90);
+            details={days,exerciseId:movement.id};
+          }else if(kind==='streak'){
+            check(Number.isInteger(days)&&days%7===0&&days>=7&&days<=84&&Number.isInteger(goal)&&goal>=1&&goal<=7,'Elegí semanas completas y de 1 a 7 días por semana.');
+            details={days,goal};
+          }else{
+            check(Number.isInteger(days)&&days>=1&&days<=90&&Number.isInteger(goal)&&goal>=1&&goal<=days*(kind==='team'?2:1),'Revisá la meta y los días disponibles.');
+            details={days,goal};
+          }
+          await db.query('INSERT INTO gym_events (id,link_id,author,kind,details,ends) VALUES(?,?,?,?,?,UTC_TIMESTAMP(3)+INTERVAL 2 DAY)',[key,link,me,kind,JSON.stringify(details)]);
+          return {};
+        }
+        check(typeof event==='string');
+        const [e]=await rows(db,'SELECT * FROM gym_events WHERE id=? AND link_id=? AND ends>UTC_TIMESTAMP(3) FOR UPDATE',event,link);
+        check(e);
+        if(action==='cancel'){
+          await db.query('DELETE FROM gym_events WHERE id=?',[event]);return {};
+        }
+        check(action==='accept'&&!e.started&&e.author!==me);
+        await db.query('UPDATE gym_events SET started=UTC_TIMESTAMP(3),ends=UTC_TIMESTAMP(3)+INTERVAL ? DAY WHERE id=?',[JSON.parse(e.details).days,event]);
+        return {};
+      });
+      res.json(result);
+    }catch(err){
+      if(err instanceof Invalid){res.status(409).json({error:err.message});return;}
+      throw err;
+    }
+  });
+  return router;
+}

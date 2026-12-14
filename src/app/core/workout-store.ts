@@ -308,6 +308,16 @@ export class WorkoutStore {
     return this.applyWeeklyPlan(this.weeklyPlan().map((slot,index) => index === weekday ? routineId : slot));
   }
 
+  startShared(routine:Routine):boolean {
+    if(this.frozen)return this.fail(NEWER_VERSION);
+    if(this.activeWorkout())return this.fail('Ya tenés una sesión en curso.');
+    const copy=validateRoutine(routine);
+    if(!copy||!/^gym-[a-f0-9]{32}$/.test(copy.id))return this.fail('Revisá la rutina compartida.');
+    this.activeWorkout.set(buildWorkout(copy,this.id('workout')));
+    this.persist();
+    return true;
+  }
+
   startWorkout(routineId: string): boolean {
     if (this.activeWorkout()) return this.fail('Ya tenés un entrenamiento en curso. Retomalo o descartalo antes de empezar otro.');
     const routine = this.routines().find((entry) => entry.id === routineId);

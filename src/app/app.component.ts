@@ -26,6 +26,7 @@ import { WeightProgressComponent } from './features/weight-progress.component';
 import { ProgressChatComponent } from './features/progress-chat.component';
 import { suggestStarterWeek } from './core/starter-week';
 import { MIN_PASSWORD_LENGTH } from './core/account-password';
+import { GymComponent } from './features/gym';
 import { TrainingTeamComponent } from './features/training-team.component';
 import { TrainingInboxComponent } from './features/training-inbox.component';
 import { AdminComponent } from './features/admin.component';
@@ -56,7 +57,7 @@ function loadCoachFabPlace(): CoachFabPlace | null {
 
 @Component({
   selector:'app-root', standalone:true,
-  imports:[CommonModule, FormsModule, IconComponent, RoutineEditorComponent, ExerciseDetailComponent, ExerciseThumbComponent, ExerciseFavoriteComponent, BodySpriteComponent, WeeklyMusclesComponent, TrainingProgramComponent, WeightProgressComponent, ProgressChatComponent, TrainingTeamComponent, TrainingInboxComponent, AdminComponent],
+  imports:[GymComponent, CommonModule, FormsModule, IconComponent, RoutineEditorComponent, ExerciseDetailComponent, ExerciseThumbComponent, ExerciseFavoriteComponent, BodySpriteComponent, WeeklyMusclesComponent, TrainingProgramComponent, WeightProgressComponent, ProgressChatComponent, TrainingTeamComponent, TrainingInboxComponent, AdminComponent],
   templateUrl:'./app.component.html'
 })
 export class AppComponent implements OnDestroy {
@@ -348,6 +349,8 @@ export class AppComponent implements OnDestroy {
 
   readonly sync = inject(SyncService);
   readonly admin = signal<boolean | null>(null);
+  readonly gym=signal(false);
+  openGym(){this.accountMenu.set(false);this.gym.set(true);}
   readonly accountMenu = signal(false);
   readonly studentsRequest = signal(0);
 
@@ -420,6 +423,10 @@ export class AppComponent implements OnDestroy {
   skipToContent(event:Event){event.preventDefault();document.getElementById('contenido')?.focus();}
 
   constructor(){
+    effect(()=>{
+      const account=this.sync.account();
+      this.gym.set(this.brand.id==='fitapp'&&!!account&&!!sessionStorage.getItem('gymInvite'));
+    });
     effect(cleanup => {
       const account = this.sync.account();
       this.admin.set(null);
@@ -1071,6 +1078,14 @@ export class AppComponent implements OnDestroy {
     return this.entryView();
   }
   @HostListener('window:hashchange') hashChanged(){
+    const gymToken=location.hash.match(/^#gymbro=([a-f0-9]{32})$/);
+    if(gymToken&&this.brand.id==='fitapp'){
+      sessionStorage.setItem('gymInvite',gymToken[1]);
+      history.replaceState(history.state,'',location.pathname);
+      this.gym.set(false);
+      setTimeout(()=>this.openGym());
+      return;
+    }
     this.accountMenu.set(false);
     const next=this.initialView(),program=this.programEditor();
     if (next!=='team') this.teamAccess.set(false);

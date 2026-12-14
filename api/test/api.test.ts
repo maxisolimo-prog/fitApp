@@ -978,3 +978,68 @@ test('B-79/84/86/87 · aislamiento, memoria, decisión, duplicado, concurrencia 
   assert.equal((await decide(p,{revision:4})).status,403);
   assert.deepEqual((await desk(p,'GET','team')).data.groups,[]);
 });
+test('GymBro · invitación única, privacidad, reto, sesión y bloqueo',async()=>{
+  const a=new Client(),b=new Client(),c=new Client();
+  const call=(u:Client,action:string,args:object={})=>u.call('POST','/api/gym',{action,...args},{'X-FitBox-Brand':'fitapp'});
+  assert.equal((await call(a,'list')).status,401);
+  for(const u of [a,b,c])assert.equal((await u.call('POST','/api/auth/register',{email:email(),password:'gymbro-tests'})).status,201);
+  assert.equal((await a.call('POST','/api/gym',{action:'list'})).status,403);
+  const state=sampleState();
+  assert.equal((await a.call('PUT','/api/state',{baseRevision:0,state})).status,200);
+  const first=(await call(a,'invite')).data;
+  await call(a,'revoke');
+  assert.equal((await call(b,'join',first)).status,409);
+  const invite=(await call(a,'invite')).data;
+  assert.equal((await call(a,'join',invite)).status,409);
+  assert.equal((await call(b,'preview',invite)).status,200);
+  assert.equal((await call(b,'join',invite)).status,200);
+  assert.equal((await call(c,'join',invite)).status,409);
+  const peer=async(u:Client)=>(await call(u,'list')).data.list[0];
+  const link=(await peer(b)).id;
+  assert.equal((await call(a,'rank',{link,enabled:true})).status,200);
+  assert.equal((await peer(b)).ranking,false);
+  assert.equal((await call(b,'rank',{link,enabled:true})).status,200);
+  assert.equal((await peer(a)).ranking,true);
+  const offer={link,kind:'duel',days:7,goal:3};
+  assert.equal((await call(c,'offer',offer)).status,409);
+  assert.equal((await call(a,'offer',offer)).status,200);
+  assert.equal((await call(a,'offer',offer)).status,409);
+  const target={link,event:(await peer(b)).events[0].id};
+  assert.equal((await call(c,'accept',target)).status,409);
+  assert.equal((await call(a,'accept',target)).status,409);
+  assert.equal((await call(b,'accept',target)).status,200);
+  assert.equal((await peer(a)).events[0].mine.count,0);
+  assert.equal((await call(a,'offer',{link,kind:'session',routineId:state.routines[0].id})).status,200);
+  const shared=(await peer(b)).events.find((e:any)=>e.kind==='session');
+  assert.ok(shared.details.routine.exercises.every((x:any)=>x.weight===0));
+  assert.equal(shared.details.routine.description,'');
+  assert.equal((await call(b,'accept',{link,event:shared.id})).status,200);
+  assert.doesNotMatch(JSON.stringify(await peer(b)),/email|notes|password|@/);
+  for(const kind of ['team','gain','reps','streak']){
+    assert.equal((await call(a,'offer',{...offer,kind,goal:1,exerciseId:'bench-press'})).status,200);
+    const event=(await peer(b)).events.find((e:any)=>e.kind===kind).id;
+    assert.equal((await call(b,'accept',{link,event})).status,200);
+  }
+  await pool.execute('UPDATE gym_events SET started=UTC_TIMESTAMP(3)-INTERVAL 4 DAY WHERE link_id=?',[link]);
+  const routine=shared.details.routine;
+  routine.exercises=[{exerciseId:'bench-press',sets:1,reps:8,weight:20,restSeconds:60}];
+  state.history=[1,2].map(n=>{
+    const w=buildWorkout(routine,'gym-test-'+n,new Date(Date.now()-n*86400000-60000).toISOString());
+    w.sets[0].completed=true;w.sets[0].reps=n===1?10:8;
+    return completeWorkout(w,new Date(Date.now()-n*86400000).toISOString())!;
+  });
+  assert.equal((await a.call('PUT','/api/state',{baseRevision:1,state})).status,200);
+  const totals=(await peer(b)).events;
+  for(const [kind,count] of Object.entries({team:2,duel:2,reps:10,gain:25,streak:1})){
+    assert.equal(totals.find((e:any)=>e.kind===kind).other.count,count,kind);
+  }
+  await pool.execute('UPDATE gym_events SET ends=UTC_TIMESTAMP(3)-INTERVAL 1 MINUTE WHERE link_id=?',[link]);
+  state.history=[];
+  assert.equal((await a.call('PUT','/api/state',{baseRevision:2,state})).status,200);
+  assert.equal((await peer(b)).events.find((e:any)=>e.kind==='duel').other.count,2);
+  assert.equal((await call(b,'block',{link})).status,200);
+  assert.equal(await peer(a),undefined);
+  assert.equal((await call(a,'unlink',{link})).status,409);
+  assert.equal((await call(a,'join',(await call(b,'invite')).data)).status,409);
+  assert.equal((await call(b,'unlink',{link})).status,200);
+});

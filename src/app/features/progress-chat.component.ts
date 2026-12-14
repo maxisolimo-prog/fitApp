@@ -89,6 +89,10 @@ const dictationError = 'El dictado no está disponible en este momento. Probá e
               }
             </div>
           }
+          @if (social()) {
+            <div class="chat-line" role="status"><strong>Coach · GymBro</strong><p class="chat-text">{{social()}}</p>
+            <button type="button" class="link" (click)="openGym.emit()">Mis GymBros</button></div>
+          }
           @if (waiting()) { <p class="small muted">El coach está respondiendo…</p><button class="link" (click)="stopAi()">Cancelar consulta</button> }
         </div>
 
@@ -188,6 +192,34 @@ export class ProgressChatComponent {
   private readonly requests = new AbortController();
   private readonly log = viewChild<ElementRef<HTMLDivElement>>('log');
   private readonly composer = viewChild<ElementRef<HTMLInputElement>>('composer');
+  readonly openGym = output<void>();
+  readonly social = signal('');
+  private lookup=0;
+  private async gymAnswer(text:string){
+    const serial=++this.lookup;
+    if(!this.cloud){this.social.set('Ingresá para consultar tus retos.');return;}
+    try{
+      const response=await fetch('/api/gym',{method:'POST',headers:deskHeaders,body:JSON.stringify({action:'list'}),signal:this.requests.signal});
+      if(!response.ok)throw Error();
+      const data=await response.json();
+      if(!this.cloud||this.lookup!==serial)return;
+      const lines:string[]=[];
+      for(const friend of data.list){
+        if(friend.blocked)continue;
+        for(const e of friend.events){
+          if(!e.active||e.done)continue;
+          const a=e.mine.count,b=e.other.count;
+          if(e.kind==='team')lines.push(friend.name+' · '+(a+b)+' de '+e.details.goal+' días. '+(a+b>=e.details.goal?'¡Meta cumplida!':'Les faltan '+(e.details.goal-a-b)+'.'));
+          if(e.kind==='duel')lines.push(friend.name+' · Llevás '+a+' días y tu compañero '+b+'. Te faltan '+Math.max(0,e.details.goal-a)+' para tu meta.');
+          if(e.kind==='session')lines.push(friend.name+' · '+e.other.status+' · '+b+' series completadas.');
+          if(['gain','reps','streak'].includes(e.kind))lines.push(friend.name+' · '+(e.mine.status||e.other.status||('Vos '+a+' y tu compañero '+b+' '+(e.kind==='gain'?'% de mejora':e.kind==='streak'?'semanas':'repeticiones')))+'.');
+        }
+      }
+      const suggestion=/rutina|entrenar juntos/.test(text)?'Elegí una rutina que ambos puedan hacer. En Mis GymBros elegí Entrenar juntos y revisá los ejercicios antes de enviar.':'Pueden acordar una meta en equipo y sumar días sin comparar cargas.';
+      this.social.set(/rutina|entrenar juntos/.test(text)?suggestion:lines.slice(0,4).join(' ')||suggestion);
+      setTimeout(()=>{if(this.lookup===serial)this.social.set('');},30000);
+    }catch{if(this.lookup===serial)this.social.set('No pude actualizar los retos. Volvé a probar con conexión.');}
+  }
   readonly closed = output<void>();
   readonly openWeight = output<void>();
   readonly openSession = output<void>();
@@ -274,7 +306,7 @@ export class ProgressChatComponent {
   }
   @HostListener('window:online')
   async resume(){
-    if(!this.ready){
+    if(!this.ready&&!this.dirty){
       try{
         const cache=JSON.parse(localStorage.getItem(this.memoryKey)??'null');
         if(cache&&Date.now()-cache.at<30*86400000){
@@ -345,6 +377,7 @@ export class ProgressChatComponent {
     if(this.dirty&&!this.memoryStatus)void this.upload();
   }
   clearChat(){
+    this.lookup++;this.social.set('');
     this.requestAi?.abort();this.undo=undefined;
     this.restore({messages:[]});this.draft='';this.messages.set([]);
     const plans=this.plans();if(plans){plans.proposal=undefined;plans.tab='';plans.status='';}
@@ -536,6 +569,11 @@ export class ProgressChatComponent {
   }
 
   private interpret(raw:string):void {
+    this.lookup++;this.social.set('');
+    const prompt=normalize(raw);
+    if(this.brand.id==='fitapp'&&/gym ?bros?|cuanto nos falta|nuestro (?:reto|desafio)|entrenar juntos|como vamos en el reto/.test(prompt)&&!/(dolor|duele|molestia|lesion)/.test(prompt)){
+      void this.gymAnswer(prompt);return;
+    }
     if(this.action(raw)||this.handleDialogue(raw)){
       this.composer()?.nativeElement.focus();
       return;

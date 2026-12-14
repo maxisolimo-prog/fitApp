@@ -8,6 +8,7 @@ import { config } from './config.ts';
 import { loadState, saveState } from './state-repo.ts';
 import { answerProgressQuestion, coachConfig, coachEnabled, generateCoachRoutine, hasClinicalRequest, parseCoachRequest, parseProgressQuestion, type CoachConfig } from './ai-coach.ts';
 import { loadCoachUsage, reserveCoachUsage } from './coach-usage.ts';
+import { gymRoutes } from './gym.ts';
 import { coachDesk } from './coach-desk.ts';
 import { passwordResetDelivery, resetPassword, sendPasswordReset, type PasswordResetDelivery } from './password-reset.ts';
 import { createAccount, duplicateAccount, normalizedEmail } from './accounts.ts';
@@ -77,6 +78,7 @@ export function createApp(pool: Pool, options: AppOptions = {}) {
   const ai = options.coach ?? coachConfig();
   const delivery = options.resetDelivery ?? passwordResetDelivery();
   app.use('/api/auth/google', googleAuthRoutes(pool, options.google === undefined ? googleOAuth() : options.google, scale));
+  app.use('/api/gym',gymRoutes(pool,scale));
   app.use('/api/training', trainingTeamRoutes(pool, scale));
   app.use('/api', activityRoutes(pool, ai, scale));
   app.use('/api/coach/desk',coachDesk(pool,ai,options.coachFetch,scale,options.reviewedRules===true));

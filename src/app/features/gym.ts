@@ -1,0 +1,170 @@
+import {Component, ElementRef, OnDestroy, afterNextRender, inject, output, signal, viewChild} from '@angular/core';
+import {title} from '../core/coach-actions';
+import {FormsModule} from '@angular/forms';
+import {WorkoutStore} from '../core/workout-store';
+import {SyncService} from '../core/sync.service';
+import type {Routine} from '../core/models';
+
+interface Score {count:number;status?:string;exercise?:string}
+interface Match {
+ id:string;kind:string;own:boolean;active:boolean;done:boolean;ends:string;
+ details:{exerciseId?:string;goal:number;days:number;routine?:Routine};mine:Score;other:Score;
+}
+interface Friend {opted:boolean;ranking:boolean;name:string;id:string;blocked:boolean;events:Match[]}
+
+@Component({
+ selector:'app-gym',imports:[FormsModule],templateUrl:'./gym.html',
+ styles:[`
+ dialog{margin:auto;width:min(560px,95vw);max-height:90dvh;background:var(--bg);color:var(--ink);border:0;border-radius:20px;padding:0;overscroll-behavior:contain}
+ dialog::backdrop{background:color-mix(in srgb,var(--dark) 70%,transparent)}
+ header,.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+ header{position:sticky;top:0;background:var(--ink);color:var(--on-dark);padding:12px 16px;z-index:1}
+ header button{background:none;color:var(--on-dark);border:none;font-size:26px;min-width:44px;min-height:44px}
+ main,article,section,details[open]{display:grid;gap:12px;min-width:0}
+ main{padding:16px;overflow-wrap:anywhere}article{padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:16px}
+ section{padding:12px;background:var(--bg-tint);border-radius:12px}
+ h2,h3,p{margin:0}summary{cursor:pointer;padding:10px 0;font-weight:700}
+ input,select{width:100%;min-width:0;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
+ progress{width:100%;accent-color:var(--strong)}
+ button{cursor:pointer}small{line-height:1.5}img{margin:auto;width:190px;max-width:100%}
+ .alert{position:sticky;top:68px;padding:10px;background:var(--accent);color:var(--on-accent);z-index:1}
+ `]
+})
+export class GymComponent implements OnDestroy {
+ readonly title=title;
+ cancel(link:string,event:string){if(confirm('¿Cancelar esta actividad para ambos?'))void this.run('cancel',{link,event});}
+ private box=viewChild.required<ElementRef<HTMLDialogElement>>('box');
+ readonly close=output<void>();
+ readonly start=output<void>();
+ readonly access=output<'login'|'register'>();
+ readonly store=inject(WorkoutStore);
+ readonly sync=inject(SyncService);
+ readonly owner=this.sync.account();
+ readonly friends=signal<Friend[]>([]);
+ readonly busy=signal(false);
+ readonly message=signal('');
+ readonly preview=signal('');
+ readonly invited=signal(false);
+ readonly url=signal('');
+ readonly qr=signal('');
+ readonly refreshed=signal('');
+ readonly preferences=signal<Record<string,boolean>>({});
+ private key='gym.prefs.'+this.owner;
+ mark(key:string,enabled=true){
+   this.preferences.update(old=>({...old,[key]:enabled}));
+   try{localStorage.setItem(this.key,JSON.stringify(this.preferences()));}catch{}
+ }
+ alert(f:Friend,e:Match){
+   const what=e.done&&e.active?'Cierre':!e.active&&!e.own&&!e.done?'Invitación':e.active&&e.other?.status==='Finalizó'?'Sesión completa':e.active&&e.own?'Aceptación':'';
+   const key=e.id+what;
+   return what&&!this.preferences()[key]&&!this.preferences()[f.id]&&!this.preferences()[what]?{what,key}:null;
+ }
+ medals(f:Friend){
+   let wins=0,losses=0,teams=0;
+   for(const e of f.events){
+     if(!e.done||!e.active||e.mine.status||e.other.status)continue;
+     if(e.kind==='team'){if(e.mine.count+e.other.count>=e.details.goal)teams++;continue;}
+     if(e.mine.count>e.other.count)wins++;
+     if(e.other.count>e.mine.count)losses++;
+   }
+   return {wins,losses,teams};
+ }
+ pending=sessionStorage.getItem('gymInvite')||'';
+ readonly modes:Record<string,string>={session:'Entrenar juntos',duel:'Duelo de constancia',team:'Meta en equipo',streak:'Racha semanal',reps:'Mano a mano',gain:'Superación personal'};
+ exerciseId='bench-press';
+ moves=this.store.exercises().filter(x=>x.tracking!=='duration');
+ kind='duel';days=30;goal=12;routine='';editing='';
+ private timer?:ReturnType<typeof setInterval>;
+ private running=false;
+ private controller=new AbortController();
+ constructor(){
+   afterNextRender(()=>{
+     try{this.preferences.set(JSON.parse(localStorage.getItem(this.key)||'{}')||{});}catch{}
+     this.box().nativeElement.showModal();
+     if(!this.owner)return;
+     this.routine=this.store.routines()[0]?.id??'';
+     void this.run(this.pending?'preview':'list');
+     this.timer=setInterval(()=>{if(!document.hidden&&!this.running)void this.run('list',{},true);},12000);
+   });
+ }
+ ngOnDestroy(){clearInterval(this.timer);this.controller.abort();}
+ private async call(action:string,args:object={}){
+   if(this.owner!==this.sync.account())throw Error('Cambió la cuenta.');
+   const r=await fetch('/api/gym',{method:'POST',headers:{'Content-Type':'application/json','X-FitBox-Brand':'fitapp'},
+     body:JSON.stringify({action,...args}),signal:this.controller.signal});
+   const data=await r.json();
+   if(!r.ok)throw Error(data.error||'Volvé a ingresar para continuar.');
+   return data;
+ }
+ async run(action:string,args:object={},quiet=false){
+   if(this.running||this.owner!==this.sync.account())return;
+   this.running=true;
+   if(!quiet){this.busy.set(true);this.message.set('');}
+   try{
+     if(action==='offer'&&this.kind==='session'){
+       await this.sync.syncNow();
+       if(this.sync.status()!=='synced')throw Error('Sincronizá tu cuenta primero.');
+     }
+     if(action!=='list'){
+       const data=await this.call(action,{...args,...(['join','preview'].includes(action)?{token:this.pending}:{})});
+       if(action==='preview')this.preview.set(data.name);
+       if(action==='join')this.dismiss();
+       if(action==='invite'){
+         const url=location.origin+'/#gymbro='+data.token;
+         this.url.set(url);
+         try{this.qr.set(await (await import('qrcode')).default.toDataURL(url,{width:380}));}
+         catch{this.message.set('No se pudo crear el QR. Compartí el enlace.');}
+       }
+       if(action==='revoke'){this.url.set('');this.qr.set('');}
+       if(action==='offer')this.editing='';
+     }
+     const data=await this.call('list');
+     if(this.owner!==this.sync.account())return;
+     this.friends.set(data.list);this.invited.set(data.invited);
+     if(!data.invited){this.url.set('');this.qr.set('');}
+     this.refreshed.set(new Date().toLocaleTimeString('es-AR'));
+     if(quiet&&this.message().startsWith('Sin conexión'))this.message.set('');
+   }catch(e){
+     this.friends.set([]);this.refreshed.set('');
+     this.message.set(e instanceof Error&&!(e instanceof TypeError)?e.message:'Sin conexión. Volvé a intentar.');
+   }finally{this.busy.set(false);this.running=false;}
+ }
+ dismiss(){this.pending='';sessionStorage.removeItem('gymInvite');this.preview.set('');this.message.set('');}
+ async copy(){try{await navigator.clipboard.writeText(this.url());this.message.set('Enlace copiado.');}catch{this.message.set('Seleccioná y copiá el enlace.');}}
+ whatsapp(){return 'https://wa.me/?text='+encodeURIComponent('¿Entrenamos juntos? Sumate a mis GymBros en FitBox '+this.url());}
+ send(link:string){void this.run('offer',{link,exerciseId:this.exerciseId,kind:this.kind,goal:this.goal,days:this.days,routineId:this.routine});}
+ remove(link:string,action:string){
+   if(confirm('Se eliminarán sus actividades compartidas. Se conservan los entrenamientos personales. ¿Continuar?'))void this.run(action,{link});
+ }
+ launch(r:Routine){
+   if(this.store.activeWorkout()){this.message.set('Terminá la sesión en curso primero.');return;}
+   if(this.store.history().some(w=>w.routineId===r.id)){this.message.set('Ya participaste en esta sesión.');return;}
+   if(this.store.startShared(r))this.start.emit();
+   else this.message.set(this.store.actionError()||'No se pudo iniciar.');
+ }
+ date(s:string){return new Date(s).toLocaleString('es-AR',{dateStyle:'short',timeStyle:'short'});}
+ rematch(link:string,e:Match){
+   this.editing=link;
+   this.choose(e.kind);
+   this.days=e.details.days;this.goal=e.details.goal;
+   this.exerciseId=e.details.exerciseId??'bench-press';
+ }
+ choose(mode:string){
+   this.kind=mode;
+   this.days=mode==='streak'?28:30;
+   this.goal=mode==='streak'?3:mode==='team'?30:12;
+ }
+ unit(kind:string,count:number){return kind==='reps'?'rep':kind==='gain'?'%':kind==='streak'?(count===1?'semana':'semanas'):(count===1?'día':'días');}
+ rule(kind:string){
+   if(kind==='streak')return 'Gana la racha más larga de semanas de 7 días desde la aceptación. Cuenta un día por fecha con sesión completa.';
+   if(kind==='gain'||kind==='reps')return 'Cada uno fija su carga con el mayor peso de su primera sesión completa. Se compara la mejor serie con esa misma carga. '+(kind==='gain'?'Gana el mayor porcentaje de mejora en otra sesión.':'Gana quien haga más repeticiones.')+' Los kilos son privados.';
+   return 'Un punto por día con sesión completa (Argentina). '+(kind==='team'?'Suman juntos.':'Gana quien sume más días. Puede haber empate.');
+ }
+ result(e:Match){
+   const a=e.mine.count,b=e.other.count,g=e.details.goal;
+   if(e.mine.status||e.other.status)return 'Faltan datos para comparar.';
+   if(e.kind==='team')return a+b>=g?'¡Meta lograda!':e.done?'Meta incompleta':'Les faltan '+(g-a-b)+' días entre ambos.';
+   if(!e.done)return a===b?'Van empatados':a>b?'Vas adelante':'Tu GymBro va adelante';
+   return a===b?'Empate':a>b?'Ganaste':'Ganó tu GymBro';
+ }
+}
