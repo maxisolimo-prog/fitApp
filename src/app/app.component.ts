@@ -427,7 +427,7 @@ export class AppComponent implements OnDestroy {
   constructor(){
     effect(()=>{
       const account=this.sync.account();
-      this.gym.set(this.brand.id==='fitapp'&&!!account&&!!sessionStorage.getItem('gymInvite'));
+      this.gym.set(this.brand.id==='fitapp'&&!!sessionStorage.getItem('gymInvite'));
     });
     effect(cleanup => {
       const account = this.sync.account();

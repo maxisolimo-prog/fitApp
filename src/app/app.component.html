@@ -1,6 +1,8 @@
 @defer(when gym()){
   @if(gym()){
+    @for(identity of [sync.account()];track identity){
     <app-gym [initial]="gymRoutine" (close)="gym.set(false)" (access)="gym.set(false);openAccess($event)" (start)="gym.set(false);navigate('workout')"/>
+    }
   }
 }
 <a class="skip-link" href="#contenido" [attr.inert]="sheetOpen() || confirmation() || sync.conflict() ? '' : null" (click)="skipToContent($event)">Saltar al contenido</a>

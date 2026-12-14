@@ -1062,6 +1062,13 @@ test('GymBro · invitación única, privacidad, reto, sesión y bloqueo',async()
   await call(b,'choice',{link,objective:null});
   assert.equal((await peer(a)).common,null);
   const challenge={links,days:30,cooperative:true,metric:'sessions',target:30};
+  assert.equal((await call(a,'createGroup',{...challenge,links:[]})).status,409);
+  assert.equal((await call(a,'createGroup',{...challenge,links:[link]})).status,200);
+  const pairTeam=(await groups(a)).find((g:any)=>g.cooperative);
+  assert.equal(pairTeam.total,2);
+  assert.equal((await call(b,'joinGroup',{group:pairTeam.id})).status,200);
+  assert.equal((await groups(a)).find((g:any)=>g.id===pairTeam.id).active,true);
+  assert.equal((await call(b,'cancelGroup',{group:pairTeam.id})).status,200);
   assert.equal((await call(a,'createGroup',{...challenge,target:-1})).status,409);
   assert.equal((await call(a,'createGroup',challenge)).status,200);
   const team=(await groups(a)).find((g:any)=>g.cooperative);

@@ -1,4 +1,4 @@
-import {Component, ElementRef, OnDestroy, afterNextRender, input, inject, output, signal, viewChild} from '@angular/core';
+import {computed, HostListener, Component, ElementRef, OnDestroy, afterNextRender, input, inject, output, signal, viewChild} from '@angular/core';
 import {title} from '../core/coach-actions';
 import {FormsModule} from '@angular/forms';
 import {WorkoutStore} from '../core/workout-store';
@@ -61,6 +61,10 @@ export class GymComponent implements OnDestroy {
  readonly sync=inject(SyncService);
  readonly owner=this.sync.account();
  readonly friends=signal<Friend[]>([]);
+ readonly linked=computed(()=>this.friends().filter(f=>!f.blocked));
+ @HostListener('document:visibilitychange')
+ @HostListener('window:online')
+ refreshVisible(){if(this.owner&&!document.hidden&&!this.running)void this.run(this.pending&&!this.preview()?'preview':'list',{},true);}
  readonly busy=signal(false);
  readonly message=signal('');
  readonly preview=signal('');
@@ -128,8 +132,8 @@ export class GymComponent implements OnDestroy {
      }
      if(action!=='list'){
        const data=await this.call(action,{...args,...(['join','preview'].includes(action)?{token:this.pending}:{})});
-       if(action==='preview')this.preview.set(data.name);
-       if(action==='join')this.dismiss();
+       if(action==='preview'){this.preview.set(data.name);this.message.set('');}
+       if(action==='join'){this.dismiss();this.message.set('¡Listo! Ya son GymBros.');}
        if(action==='invite'){
          const url=location.origin+'/#gymbro='+data.token;
          this.url.set(url);
@@ -146,11 +150,13 @@ export class GymComponent implements OnDestroy {
      this.notices.set(data.notices);
      if(action==='choice')delete this.drafts[(args as {link:string}).link];
      if(action==='createGroup')this.chosen=[];
+     if(this.invited()&&data.list.some((f:Friend)=>!f.blocked&&!this.friends().some(x=>x.id===f.id)))this.message.set('¡Aceptaron tu invitación!');
      this.friends.set(data.list);this.invited.set(data.invited);
      if(!data.invited){this.url.set('');this.qr.set('');}
      this.refreshed.set(new Date().toLocaleTimeString('es-AR'));
      if(quiet&&this.message().startsWith('Sin conexión'))this.message.set('');
    }catch(e){
+     if(action==='preview'){this.preview.set('');}
      this.friends.set([]);this.groups.set([]);this.notices.set([]);this.refreshed.set('');
      this.message.set(e instanceof Error&&!(e instanceof TypeError)?e.message:'Sin conexión. Volvé a intentar.');
    }finally{this.busy.set(false);this.running=false;}

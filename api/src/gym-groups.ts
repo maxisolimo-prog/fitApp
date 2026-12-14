@@ -9,7 +9,7 @@ async function query(db:PoolConnection,sql:string,...args:unknown[]){
 export async function groupAction(db:PoolConnection,me:number,body:Record<string,unknown>){
  const {action,links,days,group}=body;
  if(action==='createGroup'){
-   if(!Array.isArray(links)||links.length<2||links.length>7||new Set(links).size!==links.length||
+   if(!Array.isArray(links)||links.length<1||links.length>7||new Set(links).size!==links.length||
       !links.every(x=>typeof x==='string'&&/^[0-9a-f]{32}$/.test(x))||
       typeof days!=='number'||!Number.isInteger(days)||days<1||days>90)return false;
    const {cooperative=false,metric='days',target=days}=body;

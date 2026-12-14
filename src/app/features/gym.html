@@ -3,7 +3,7 @@
 <main>
 @if(message()){<p class="alert" role="status">{{message()}}</p>}
 @if(!owner){
- <p>Ingresá para aceptar invitaciones, entrenar juntos y competir con tus compañeros.</p>
+ @if(pending){<h3>Recibiste una invitación de GymBro</h3><p>Ingresá o creá tu cuenta. Después tocá «Aceptar invitación» para vincularte.</p>} @else {<p>Ingresá para aceptar invitaciones, entrenar juntos y competir con tus compañeros.</p>}
  <button class="btn btn-primary" (click)="access.emit('login')">Ingresar</button>
  <button class="btn btn-secondary" (click)="access.emit('register')">Crear cuenta</button>
 } @else {
@@ -13,6 +13,16 @@
   <button class="btn btn-primary" (click)="run('join')">Aceptar invitación</button>
   <button class="link" (click)="dismiss()">Rechazar</button></section>
  } @else if(pending && message() && !busy()){<button class="link" (click)="dismiss()">Descartar enlace</button>}
+ @if(refreshed()){
+  <section aria-label="Compañeros vinculados">
+   <div class="row"><h3>Compañeros ({{linked().length}})</h3><button class="link" [disabled]="busy()" (click)="run('list')">Actualizar</button></div>
+   @for(f of linked();track f.id){
+    <button class="btn btn-secondary" (click)="goTo(f.id)">{{f.name}} · Ver actividades →</button>
+   } @empty {<p>Todavía no tenés compañeros vinculados.</p>}
+   @if(invited()){<strong>Invitación pendiente</strong><small>Tu compañero tiene que abrir el último enlace, ingresar y tocar «Aceptar invitación». Cuando lo haga, aparecerá acá.</small>}
+   <small>Actualizado {{refreshed()}}</small>
+  </section>
+ } @else if(!busy()){<button class="link" (click)="run('list')">Actualizar</button>}
  <button class="btn btn-primary" [disabled]="busy()" (click)="run('invite')">{{invited()?'Reemplazar enlace de invitación':'Invitar GymBro'}}</button>
  @if(invited()){
   <article><small>El enlace sirve una sola vez durante 48 horas. Compartilo solo con tu compañero.</small>
@@ -24,12 +34,12 @@
   }
   <button class="link" (click)="run('revoke')">Revocar enlace</button></article>
  }
- <div class="row"><small>{{refreshed()?'Actualizado '+refreshed():''}}</small><button class="link" (click)="run('list')">Actualizar</button></div>
+
  @if(sync.status()!=='synced'){<small>Puede haber cambios pendientes de sincronización. El marcador refleja lo recibido por FitBox.</small>}
  @if(friends().length||notices().length){
-  @if(friends().length>=2){
+  @if(linked().length>=1){
    <details><summary>Crear competencia grupal</summary>
-    <p>Elegí de 2 a 7 compañeros. Solo cuentan sesiones completas dentro del plazo, hora argentina.</p>
+    <p>Elegí de 1 a 7 compañeros. Para entrenar en pareja, elegí uno. Solo cuentan sesiones completas dentro del plazo, hora argentina.</p>
     @for(f of friends();track f.id){
       @if(!f.blocked){<button class="btn" [class.btn-primary]="chosen.includes(f.id)" [class.btn-secondary]="!chosen.includes(f.id)" [attr.aria-pressed]="chosen.includes(f.id)" (click)="toggle(f.id)">{{chosen.includes(f.id)?'✓ ':''}}{{f.name}}</button>}
     }
@@ -40,7 +50,7 @@
     <label>Duración en días<input type="number" min="1" max="90" [(ngModel)]="groupDays"></label>
     <strong>{{chosen.length+1}} participantes · {{target}} {{metric==='days'?'días entrenados':'sesiones'}} en {{groupDays}} días</strong>
     <small>Al aceptar todos, el grupo verá nombres y puntos. Si alguien sale se cancela para todos.</small>
-    <button class="btn btn-primary" [disabled]="chosen.length<2||chosen.length>7||busy()" (click)="run('createGroup',{links:chosen,days:groupDays,metric:metric,cooperative:cooperative,target:target})">Invitar al grupo</button>
+    <button class="btn btn-primary" [disabled]="chosen.length<1||chosen.length>7||busy()" (click)="run('createGroup',{links:chosen,days:groupDays,metric:metric,cooperative:cooperative,target:target})">Invitar al grupo</button>
    </details>
   }
   @for(g of groups();track g.id){
@@ -99,7 +109,7 @@
   </details>
  }
  @for(f of friends();track f.id){
-  <article><h3>{{f.name}}</h3>
+  <article [id]="'gym-'+f.id"><h3>{{f.name}}</h3>
   @if(f.blocked){<button class="link" (click)="run('unlink',{link:f.id})">Desbloquear</button>}
   @else{
    @let results=medals(f);
@@ -174,6 +184,6 @@
    <button class="link" (click)="mark(f.id,!preferences()[f.id])">{{preferences()[f.id]?'Recibir avisos':'Silenciar compañero'}}</button><button class="link" (click)="remove(f.id,'unlink')">Desvincular</button><button class="link" (click)="remove(f.id,'block')">Bloquear</button></details>
   }
   </article>
- } @empty { @if(refreshed()&&!busy()){<p>Invitá a tu primer compañero para compartir una rutina o competir por constancia.</p>} }
+ }
 }
 </main></dialog>
