@@ -888,3 +888,10 @@ img { max-width: 100%; }
   .routine-detail.is-photo .routine-cover { width:calc(100% + 24px); margin-inline:-12px; }
   .bottom-nav button { padding-inline:0; }
 }
+
+.topbar .gym-shortcut + .mobile-team { margin-left:0 }
+.topbar .gym-shortcut[aria-current] { background:var(--accent);color:var(--on-accent);border-radius:12px }
+@media(max-width:420px){
+ .topbar:has(.gym-shortcut) .brand span {display:none}
+ .topbar:has(.gym-shortcut) .mobile-team {padding-inline:6px}
+}

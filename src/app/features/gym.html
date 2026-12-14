@@ -1,13 +1,23 @@
-<dialog #box aria-labelledby="gym-title" (close)="close.emit()">
-<header><h2 id="gym-title">Mis GymBros</h2><button aria-label="Cerrar" (click)="box.close()">×</button></header>
-<main>
+<div class="page">
+ <div class="heading">
+  <div><h1 id="gym-title">Mis GymBros</h1>
+   @if(owner){<small>Cuenta activa</small><div class="identity"><strong>{{owner}}</strong></div>}
+  </div>
+  @if(owner){<button class="btn btn-primary" (click)="coach.emit()">Coach IA</button>}
+ </div>
 @if(message()){<p class="alert" role="status">{{message()}}</p>}
 @if(!owner){
  @if(pending){<h3>Recibiste una invitación de GymBro</h3><p>Ingresá o creá tu cuenta. Después tocá «Aceptar invitación» para vincularte.</p>} @else {<p>Ingresá para aceptar invitaciones, entrenar juntos y competir con tus compañeros.</p>}
  <button class="btn btn-primary" (click)="access.emit('login')">Ingresar</button>
  <button class="btn btn-secondary" (click)="access.emit('register')">Crear cuenta</button>
 } @else {
- <div class="identity"><small>Cuenta activa · Solo vos ves tu correo</small><strong>{{owner}}</strong></div>
+ <nav aria-label="Secciones de GymBro">
+  @for(item of tabs;track item){<button [attr.aria-pressed]="tab()===item" (click)="message.set('');tab.set(item)">{{item}}</button>}
+ </nav>
+ @if(pendingTeams()&&tab()!=='Competencias'){
+  <button class="btn btn-secondary" (click)="tab.set('Competencias')">Ver invitaciones a competencias ({{pendingTeams()}})</button>
+ }
+ @if(tab()==='Compañeros'){
  @if(preview()){
   <section><h3>{{preview()}} quiere ser tu GymBro</h3>
   <button class="btn btn-primary" (click)="run('join')">Aceptar invitación</button>
@@ -47,10 +57,12 @@
  }
  <small>Compartís tu nombre y las actividades que aceptes. Tus medidas, notas y cargas quedan privadas.</small>
 
+ }
  @if(sync.status()!=='synced'){<small>Puede haber cambios pendientes de sincronización. El marcador refleja lo recibido por FitBox.</small>}
- @if(friends().length||notices().length){
+ @if(tab()==='Competencias'){
+  @if(!linked().length){<section><h2>Entrená en equipo</h2><p>Vinculá a un compañero para crear una competencia.</p><button class="btn btn-primary" (click)="tab.set('Compañeros')">Ir a compañeros</button></section>}
   @if(linked().length>=1){
-   <details><summary>Crear competencia grupal</summary>
+   <details [open]="!groups().length"><summary>Crear competencia grupal</summary>
     <p>Elegí de 1 a 7 compañeros. Para entrenar en pareja, elegí uno. Solo cuentan sesiones completas dentro del plazo, hora argentina.</p>
     @for(f of friends();track f.id){
       @if(!f.blocked){<button class="btn" [class.btn-primary]="chosen.includes(f.id)" [class.btn-secondary]="!chosen.includes(f.id)" [attr.aria-pressed]="chosen.includes(f.id)" (click)="toggle(f.id)">{{chosen.includes(f.id)?'✓ ':''}}{{f.name}}</button>}
@@ -83,7 +95,10 @@
       @if(!g.done){<button class="link" (click)="groupCancel(g.id)">Cancelar para todos</button>}
     </article>
   }
-  <details><summary>Historial de notificaciones</summary>
+ }
+ @if(tab()==='Avisos'){
+  <details open><summary>Historial de notificaciones</summary>
+   @if(!groups().length&&!notices().length&&!hasEvents()){<p>Todavía no tenés avisos.</p>}
    @for(g of groups();track g.id){
     @let type=g.done?'Cierre':g.active?'Aceptación':'Invitación';
     <button class="link" (click)="goTo(g.id);mark(g.id+type)">{{unread(g.id+type,type)&&!preferences()['Grupo']?'Nuevo · ':''}}Grupo de {{g.host}} · {{type}}</button>
@@ -99,8 +114,10 @@
     }
    }
   </details>
+ }
+ @if(tab()==='Medallas'){
   <label>Período de medallas y ranking<select [(ngModel)]="period"><option [ngValue]="0">Todo el historial disponible</option>@for(n of [7,30,90,365];track n){<option [ngValue]="n">Últimos {{n}} días</option>}</select></label>
-  <details><summary>Historial de medallas</summary>
+  <details open><summary>Historial de medallas</summary>
    <label>Compañero<select [(ngModel)]="filter"><option value="">Todos</option>@for(f of friends();track f.id){@if(!f.blocked){<option [value]="f.id">{{f.name}}</option>}}</select></label>
    @for(g of groups();track g.id){
     @if(!filter&&g.done&&g.active&&visible(g.ends)&&g.cooperative&&sum(g.board)>=g.target){<p>🏅 Meta grupal · {{g.target}} {{g.metric==='days'?'días':'sesiones'}} · {{date(g.ends)}}</p>}
@@ -114,12 +131,15 @@
     }
    }
   </details>
+ }
+ @if(tab()==='Avisos'){
   <details><summary>Preferencias de avisos de tu cuenta</summary>
    @for(type of ['Invitación','Aceptación','Sesión completa','Cierre','Grupo','Cancelado'];track type){
     <button class="link" (click)="mark(type,!preferences()[type])">{{preferences()[type]?'Activar':'Silenciar'}} · {{type}}</button>
    }
   </details>
  }
+ @if(tab()==='Compañeros'){
  @for(f of friends();track f.id){
   <article [id]="'gym-'+f.id"><h3>{{f.name}}</h3>
   @if(f.blocked){<button class="link" (click)="run('unlink',{link:f.id})">Desbloquear</button>}
@@ -198,4 +218,5 @@
   </article>
  }
 }
-</main></dialog>
+}
+</div>

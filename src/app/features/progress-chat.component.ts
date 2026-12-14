@@ -225,16 +225,29 @@ export class ProgressChatComponent {
       const idea=shared?'Ya tienen una sesión aceptada de '+shared.details.routine.name+'. Pueden retomarla en Mis GymBros.':
         candidate?'Podés proponer «'+candidate.name+'» ('+candidate.duration+' min). '+(recent.some(w=>w.routineId===candidate.id)?'Está entre tus rutinas más repetidas este mes.':'Es una de tus rutinas más cortas.')+' Confirmá si les sirven el tiempo y el equipo.':'Acuerden el equipo y el tiempo antes de compartir una rutina.';
       const challenge=habits?'En 28 días entrenaste '+habits+' días. Como referencia, podés proponer '+target+' días en una semana y acordarlo con tu compañero.':'Todavía faltan sesiones propias para sugerir una meta. ¿Cuántos días tienen disponibles?';
-      for(const g of data.groups)if(g.active&&!g.done)lines.push('Grupo de '+g.host+' · '+g.board.map((m:{name:string;count:number})=>m.name+' '+m.count).join(', ')+'.');
+      for(const g of data.groups)if(g.active&&!g.done){
+        const total=g.board.reduce((sum:number,m:{count:number})=>sum+m.count,0);
+        const remaining=Math.max(0,g.target-total);
+        const unit=g.metric==='sessions'?'sesiones':'días de entrenamiento';
+        const detail=g.cooperative?(remaining?'Faltan '+remaining+' de '+g.target+' '+unit+' entre todos.':'¡Meta conjunta cumplida!'):g.board.map((m:{name:string;count:number})=>m.name+' '+m.count).join(', ')+'.';
+        lines.unshift('Grupo de '+g.host+' · '+detail+' Cierra el '+new Date(g.ends).toLocaleDateString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})+'.');
+      }
       const paired:string[]=[];
       for(const f of data.list){
         if(!f.common||f.blocked)continue;
         const days=['lunes','martes','miércoles','jueves','viernes','sábado','domingo'].filter((_,i)=>f.common.days&(1<<i));
         if(!days.length){paired.push(f.name+' · No hay días en común. ¿Pueden revisar la disponibilidad?');continue;}
-        const why=f.name+' · Coinciden '+days.join(', ')+'. ';
+        const now=new Date(artDate(new Date().toISOString())+'T12:00:00Z');
+        const offset=Array.from({length:7},(_,i)=>i).find(i=>f.common.days&(1<<((now.getUTCDay()+6+i)%7)))!;
+        now.setUTCDate(now.getUTCDate()+offset);
+        const next=now.toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'});
+        const frequency=Math.min(days.length,target);
+        const why=f.name+' · Coinciden '+days.join(', ')+'. Próximo día en común: '+next+'. ';
+
+        const together=f.events.find((e:{kind:string;active:boolean;done:boolean})=>e.kind==='session'&&e.active&&!e.done);
         const option=f.common.objective==='progress'?'Los dos eligieron superación. Pueden comparar su mejora en un ejercicio que ambos conozcan.':
-          f.common.objective==='habit'?'Quieren constancia. Propongo un reto de '+Math.min(days.length,target)+' días en una semana.':
-          f.common.objective==='routine'?idea:'Tienen objetivos distintos. ¿Prefieren una rutina compartida o un reto de constancia?';
+          f.common.objective==='habit'?(habits?'En los últimos 28 días entrenaste '+habits+' días. Para mantener tu ritmo, propongo '+frequency+(frequency===1?' día por semana.':' días por semana.'):'¿Cuántos de esos días quieren entrenar juntos?'):
+          f.common.objective==='routine'?(together?'Pueden retomar «'+together.details.routine.name+'».':candidate?'Proponele «'+candidate.name+'» ('+candidate.duration+' min) y confirmen el equipo disponible.':'Acuerden el tiempo y el equipo disponible.'):'Tienen objetivos distintos. ¿Prefieren una rutina compartida o un reto de constancia?';
         paired.push(why+option);
       }
       const suggestion=paired.length?paired.slice(0,3).join(' '):challenge+' Para cruzar disponibilidad, ambos pueden completar Preferencias para entrenar juntos en Mis GymBros.';

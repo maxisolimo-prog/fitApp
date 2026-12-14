@@ -36,7 +36,7 @@ import { WEEKDAY_NAMES } from './core/training-team';
 
 const firstUseViews = ['welcome', 'setup', 'first-week'] as const;
 type FirstUseView = typeof firstUseViews[number];
-type View = 'home'|'routines'|'calendar'|'progress'|'weight'|'coach'|'library'|'profile'|'workout'|'editor'|'team'|'admin'|FirstUseView;
+type View = 'home'|'routines'|'calendar'|'progress'|'weight'|'coach'|'library'|'profile'|'workout'|'editor'|'team'|'gym'|'admin'|FirstUseView;
 const TEAM_INVITE_KEY = 'fitapp-pending-training-invite';
 type ExerciseSheetTab = 'overview'|'instructions'|'progress';
 type ExerciseSheetSource = 'routine'|'session'|'program'|'history';
@@ -216,7 +216,7 @@ export class AppComponent implements OnDestroy {
   });
   readonly showSessionPill = computed(() => !!this.store.activeWorkout() && !this.firstUse() && !['home', 'workout', 'coach'].includes(this.view()));
   /** Coach IA flotante: se arrastra, se pega al borde más cercano y recuerda el lugar en este dispositivo. */
-  readonly showCoachFab = computed(() => !this.firstUse() && !['admin','coach', 'workout', 'editor', 'team', 'calendar', 'progress', 'weight'].includes(this.view())
+  readonly showCoachFab = computed(() => !this.firstUse() && !['gym','admin','coach', 'workout', 'editor', 'team', 'calendar', 'progress', 'weight'].includes(this.view())
     && !this.selectedRoutine() && !this.selectedExercise());
   readonly coachFabPlace = signal<CoachFabPlace | null>(loadCoachFabPlace());
   readonly coachFabDrag = signal<{ left: number; top: number } | null>(null);
@@ -350,9 +350,9 @@ export class AppComponent implements OnDestroy {
 
   readonly sync = inject(SyncService);
   readonly admin = signal<boolean | null>(null);
-  readonly gym=signal(false);
+  readonly gymKey=signal(0);
   gymRoutine='';
-  openGym(routine=''){this.gymRoutine=routine;this.accountMenu.set(false);this.gym.set(true);}
+  openGym(routine=''){this.gymRoutine=routine;this.navigate('gym',()=>this.gymKey.update(k=>k+1));}
   readonly accountMenu = signal(false);
   readonly studentsRequest = signal(0);
 
@@ -425,10 +425,7 @@ export class AppComponent implements OnDestroy {
   skipToContent(event:Event){event.preventDefault();document.getElementById('contenido')?.focus();}
 
   constructor(){
-    effect(()=>{
-      const account=this.sync.account();
-      this.gym.set(this.brand.id==='fitapp'&&!!sessionStorage.getItem('gymInvite'));
-    });
+
     effect(cleanup => {
       const account = this.sync.account();
       this.admin.set(null);
@@ -513,6 +510,7 @@ export class AppComponent implements OnDestroy {
 
   private finishAccountEntry(): void {
     if (this.sync.status() !== 'synced') return;
+    if(this.brand.id==='fitapp'&&sessionStorage.getItem('gymInvite')){this.openGym();return;}
     if (this.view() === 'admin') return;
     if (this.returnToTeamAfterSignIn || this.teamInvitation() || this.teamAccess()) {
       this.teamAccess.set(false);
@@ -1072,6 +1070,7 @@ export class AppComponent implements OnDestroy {
   }
   initialView(): View {
     const hash = location.hash.slice(1);
+    if (this.brand.id==='fitapp' && (hash==='gym'||(!hash&&sessionStorage.getItem('gymInvite')))) return 'gym';
     if (hash === 'admin' && this.brand.id==='fitapp') return 'admin';
     if (this.readResetToken()) return 'profile';
     if (this.brand.features.account && (hash === 'team' || this.readTeamInvite())) return 'team';
@@ -1084,7 +1083,6 @@ export class AppComponent implements OnDestroy {
     if(gymToken&&this.brand.id==='fitapp'){
       sessionStorage.setItem('gymInvite',gymToken[1]);
       history.replaceState(history.state,'',location.pathname);
-      this.gym.set(false);
       setTimeout(()=>this.openGym());
       return;
     }

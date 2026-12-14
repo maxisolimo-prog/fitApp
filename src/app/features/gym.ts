@@ -1,4 +1,4 @@
-import {computed, HostListener, Component, ElementRef, OnDestroy, afterNextRender, input, inject, output, signal, viewChild} from '@angular/core';
+import {computed, HostListener, Component, OnDestroy, afterNextRender, input, inject, output, signal} from '@angular/core';
 import {title} from '../core/coach-actions';
 import {FormsModule} from '@angular/forms';
 import {WorkoutStore} from '../core/workout-store';
@@ -15,13 +15,21 @@ interface Friend {choice?:{objective:string;available:number};common?:{objective
 @Component({
  selector:'app-gym',imports:[FormsModule],templateUrl:'./gym.html',
  styles:[`
- dialog{margin:auto;width:min(560px,95vw);max-height:90dvh;background:var(--bg);color:var(--ink);border:0;border-radius:20px;padding:0;overscroll-behavior:contain}
- dialog::backdrop{background:color-mix(in srgb,var(--dark) 70%,transparent)}
- header,.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
- header{position:sticky;top:0;background:var(--ink);color:var(--on-dark);padding:12px 16px;z-index:1}
- header button{background:none;color:var(--on-dark);border:none;font-size:26px;min-width:44px;min-height:44px}
- main,article,section,details[open]{display:grid;gap:12px;min-width:0}
- main{padding:16px;overflow-wrap:anywhere}article{padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:16px}
+
+ :host{display:block;overflow-wrap:anywhere}
+ .page,article,section,details[open]{display:grid;gap:14px;min-width:0}
+ .row,.heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+ .heading{background:var(--dark);color:var(--on-dark);border-radius:20px;padding:clamp(16px,3vw,28px)}
+ .heading h1{font-size:clamp(28px,4vw,38px);margin:0 0 6px;color:inherit}
+ .heading small{color:var(--accent);font-weight:600}
+ nav{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;background:var(--bg-tint);padding:5px;border-radius:16px}
+ nav button{min-height:46px;border:0;border-radius:12px;background:transparent;color:var(--ink);font:inherit;font-weight:600}
+ nav button[aria-pressed=true]{background:var(--dark);color:var(--accent)}
+ @media(max-width:640px){nav{grid-template-columns:1fr 1fr;font-size:14px}}
+ .page>details,.page>label{padding:12px 16px;border-radius:15px;background:var(--surface);border:1px solid var(--line)}
+ .page>article{scroll-margin-top:85px}
+ .page>button.btn{justify-self:start}
+ article{padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:16px}
  section{padding:12px;background:var(--bg-tint);border-radius:12px}
  h2,h3,p{margin:0}summary{cursor:pointer;padding:10px 0;font-weight:700}
  input,select{width:100%;min-width:0;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
@@ -35,7 +43,7 @@ interface Friend {choice?:{objective:string;available:number};common?:{objective
  .friend .action{grid-column:2;color:inherit;text-decoration:underline;text-underline-offset:3px}
  .arrow{font-size:22px;grid-column:3;grid-row:1/3}
  .invite{border-left:4px solid var(--strong)}
- .alert{position:sticky;top:68px;padding:10px;background:var(--accent);color:var(--on-accent);z-index:1}
+ .alert{padding:10px;background:var(--accent);color:var(--on-accent);z-index:1}
  `]
 })
 export class GymComponent implements OnDestroy {
@@ -61,14 +69,18 @@ export class GymComponent implements OnDestroy {
  groupCancel(group:string){if(confirm('¿Cancelar el reto para todo el grupo?'))void this.run('cancelGroup',{group});}
  readonly title=title;
  cancel(link:string,event:string){if(confirm('¿Cancelar esta actividad para ambos?'))void this.run('cancel',{link,event});}
- private box=viewChild.required<ElementRef<HTMLDialogElement>>('box');
- readonly close=output<void>();
+ readonly coach=output<void>();
+ readonly pendingTeams=computed(()=>this.groups().filter(g=>!g.done&&!g.accepted).length);
+ readonly tabs=['Compañeros','Competencias','Medallas','Avisos'];
+ readonly tab=signal('Compañeros');
+ top(){document.getElementById('gym-title')?.scrollIntoView({block:'center'});}
  readonly start=output<void>();
  readonly access=output<'login'|'register'>();
  readonly store=inject(WorkoutStore);
  readonly sync=inject(SyncService);
  readonly owner=this.sync.account();
  readonly friends=signal<Friend[]>([]);
+ readonly hasEvents=computed(()=>this.friends().some(f=>f.events.some(e=>!e.own||e.active)));
  readonly linked=computed(()=>this.friends().filter(f=>!f.blocked));
  @HostListener('document:visibilitychange')
  @HostListener('window:online')
@@ -93,7 +105,8 @@ export class GymComponent implements OnDestroy {
    if(confirm(prompt))void this.run(action);
  }
  goTo(id:string){
-   document.getElementById('gym-'+id)?.scrollIntoView({block:'center'});
+   this.tab.set(this.groups().some(g=>g.id===id)?'Competencias':'Compañeros');
+   setTimeout(()=>document.getElementById('gym-'+id)?.scrollIntoView({block:'start'}));
  }
  medals(f:Friend){
    let wins=0,losses=0,teams=0;
@@ -116,7 +129,7 @@ export class GymComponent implements OnDestroy {
  constructor(){
    afterNextRender(()=>{
 
-     this.box().nativeElement.showModal();
+
      if(!this.owner)return;
      this.routine=this.initial()||this.store.routines()[0]?.id||'';
      if(this.initial())this.choose('session');
@@ -145,7 +158,7 @@ export class GymComponent implements OnDestroy {
      if(action!=='list'){
        const data=await this.call(action,{...args,...(['join','preview'].includes(action)?{token:this.pending}:{})});
        if(action==='preview'){this.preview.set(data.name);this.message.set('');}
-       if(action==='join'){const name=this.preview();this.dismiss();this.box().nativeElement.scrollTop=0;this.message.set('¡Listo! '+name+' y vos ya son GymBros.');}
+       if(action==='join'){const name=this.preview();this.dismiss();this.tab.set('Compañeros');this.top();this.message.set('¡Listo! '+name+' y vos ya son GymBros.');}
        if(action==='invite'){
          const url=location.origin+'/#gymbro='+data.token;
          this.url.set(url);
@@ -161,10 +174,10 @@ export class GymComponent implements OnDestroy {
      this.groups.set(data.groups);
      this.notices.set(data.notices);
      if(action==='choice')delete this.drafts[(args as {link:string}).link];
-     if(action==='createGroup')this.chosen=[];
+     if(action==='createGroup'){this.chosen=[];this.message.set('Invitación enviada. El reto empieza cuando todos acepten.');this.top();}
      if(this.invited()&&!data.invited&&this.refreshed()&&action==='list'){
        const added=data.list.filter((f:Friend)=>!f.blocked&&!this.friends().some(x=>x.id===f.id));
-       if(added.length===1){this.message.set(added[0].name+' y vos ya son GymBros.');this.box().nativeElement.scrollTop=0;}
+       if(added.length===1){this.message.set(added[0].name+' y vos ya son GymBros.');this.tab.set('Compañeros');this.top();}
      }
      this.friends.set(data.list);this.invited.set(data.invited);
      if(!data.invited){this.url.set('');this.qr.set('');}
