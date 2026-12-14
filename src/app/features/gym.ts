@@ -5,12 +5,12 @@ import {WorkoutStore} from '../core/workout-store';
 import {SyncService} from '../core/sync.service';
 import type {Routine} from '../core/models';
 
-interface Score {count:number;status?:string;exercise?:string}
+interface Score {log?:string[];count:number;status?:string;exercise?:string}
 interface Match {
  id:string;kind:string;own:boolean;active:boolean;done:boolean;ends:string;
  details:{exerciseId?:string;goal:number;days:number;routine?:Routine};mine:Score;other:Score;
 }
-interface Friend {opted:boolean;ranking:boolean;name:string;id:string;blocked:boolean;events:Match[]}
+interface Friend {choice?:{objective:string;available:number};common?:{objective:string;days:number};opted:boolean;ranking:boolean;name:string;id:string;blocked:boolean;events:Match[]}
 
 @Component({
  selector:'app-gym',imports:[FormsModule],templateUrl:'./gym.html',
@@ -32,7 +32,18 @@ interface Friend {opted:boolean;ranking:boolean;name:string;id:string;blocked:bo
 })
 export class GymComponent implements OnDestroy {
  readonly initial=input('');
- readonly groups=signal<{id:string;host:string;days:number;ends:string;accepted:boolean;active:boolean;done:boolean;total:number;ready:number;board:{name:string;count:number}[]}[]>([]);
+ readonly groups=signal<{log?:string[];target:number;metric:string;cooperative:boolean;id:string;host:string;days:number;ends:string;accepted:boolean;active:boolean;done:boolean;total:number;ready:number;board:{name:string;count:number}[]}[]>([]);
+ readonly notices=signal<{activity:string;happened:string}[]>([]);
+ period=0;filter='';metric='days';target=30;cooperative=false;
+ readonly weekdays=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+ readonly drafts:Record<string,{available:number;objective:string}>={};
+ draftFor(f:Friend){return this.drafts[f.id]??={...(f.choice??{available:0,objective:'habit'})};}
+ day(mask:number,i:number){return !!(mask&(1<<i));}
+ changeDay(f:Friend,i:number){this.draftFor(f).available^=1<<i;}
+ commonDays(mask:number){return this.weekdays.filter((_,i)=>this.day(mask,i)).join(', ');}
+ visible(ends:string){return !this.period||Date.parse(ends)>=Date.now()-this.period*86400000;}
+ sum(entries:{count:number}[]){return entries.reduce((s,x)=>s+x.count,0);}
+ unread(key:string,type:string){return !this.preferences()[key]&&!this.preferences()[type];}
  groupDays=30;chosen:string[]=[];
  toggle(id:string){this.chosen=this.chosen.includes(id)?this.chosen.filter(x=>x!==id):[...this.chosen,id];}
  countdown(ends:string){
@@ -64,13 +75,14 @@ export class GymComponent implements OnDestroy {
    const key=e.id+what;
    return what&&!this.preferences()[key]&&!this.preferences()[f.id]&&!this.preferences()[what]?{what,key}:null;
  }
+ readNotice(f:Friend,e:Match){const n=this.alert(f,e);if(n)this.mark(n.key);}
  goTo(id:string){
    document.getElementById('gym-'+id)?.scrollIntoView({block:'center'});
  }
  medals(f:Friend){
    let wins=0,losses=0,teams=0;
    for(const e of f.events){
-     if(!e.done||!e.active||e.mine.status||e.other.status)continue;
+     if(!this.visible(e.ends)||!e.done||!e.active||e.mine.status||e.other.status)continue;
      if(e.kind==='team'){if(e.mine.count+e.other.count>=e.details.goal)teams++;continue;}
      if(e.mine.count>e.other.count)wins++;
      if(e.other.count>e.mine.count)losses++;
@@ -131,13 +143,15 @@ export class GymComponent implements OnDestroy {
      if(this.owner!==this.sync.account())return;
      this.preferences.set(data.prefs);
      this.groups.set(data.groups);
+     this.notices.set(data.notices);
+     if(action==='choice')delete this.drafts[(args as {link:string}).link];
      if(action==='createGroup')this.chosen=[];
      this.friends.set(data.list);this.invited.set(data.invited);
      if(!data.invited){this.url.set('');this.qr.set('');}
      this.refreshed.set(new Date().toLocaleTimeString('es-AR'));
      if(quiet&&this.message().startsWith('Sin conexión'))this.message.set('');
    }catch(e){
-     this.friends.set([]);this.groups.set([]);this.refreshed.set('');
+     this.friends.set([]);this.groups.set([]);this.notices.set([]);this.refreshed.set('');
      this.message.set(e instanceof Error&&!(e instanceof TypeError)?e.message:'Sin conexión. Volvé a intentar.');
    }finally{this.busy.set(false);this.running=false;}
  }

@@ -25,54 +25,75 @@
   <button class="link" (click)="run('revoke')">Revocar enlace</button></article>
  }
  <div class="row"><small>{{refreshed()?'Actualizado '+refreshed():''}}</small><button class="link" (click)="run('list')">Actualizar</button></div>
- @if(friends().length){
+ @if(sync.status()!=='synced'){<small>Puede haber cambios pendientes de sincronización. El marcador refleja lo recibido por FitBox.</small>}
+ @if(friends().length||notices().length){
   @if(friends().length>=2){
    <details><summary>Crear competencia grupal</summary>
-    <p>Elegí de 2 a 7 compañeros. Gana quien sume más días con sesiones completas, hora argentina.</p>
+    <p>Elegí de 2 a 7 compañeros. Solo cuentan sesiones completas dentro del plazo, hora argentina.</p>
     @for(f of friends();track f.id){
       @if(!f.blocked){<button class="btn" [class.btn-primary]="chosen.includes(f.id)" [class.btn-secondary]="!chosen.includes(f.id)" [attr.aria-pressed]="chosen.includes(f.id)" (click)="toggle(f.id)">{{chosen.includes(f.id)?'✓ ':''}}{{f.name}}</button>}
     }
+    <label>Modalidad<select [(ngModel)]="cooperative"><option [ngValue]="false">Competir</option><option [ngValue]="true">Sumar en equipo</option></select></label>
+    <label>Contar<select [(ngModel)]="metric"><option value="days">Días entrenados</option><option value="sessions">Sesiones completas</option></select></label>
+    <button class="link" (click)="cooperative=true;metric='sessions';groupDays=30;target=30">30 sesiones en equipo</button>
+    <label>Meta {{cooperative?'del grupo':'por persona'}}<input type="number" min="1" [(ngModel)]="target"></label>
     <label>Duración en días<input type="number" min="1" max="90" [(ngModel)]="groupDays"></label>
+    <strong>{{chosen.length+1}} participantes · {{target}} {{metric==='days'?'días entrenados':'sesiones'}} en {{groupDays}} días</strong>
     <small>Al aceptar todos, el grupo verá nombres y puntos. Si alguien sale se cancela para todos.</small>
-    <button class="btn btn-primary" [disabled]="chosen.length<2||chosen.length>7||busy()" (click)="run('createGroup',{links:chosen,days:groupDays})">Invitar al grupo</button>
+    <button class="btn btn-primary" [disabled]="chosen.length<2||chosen.length>7||busy()" (click)="run('createGroup',{links:chosen,days:groupDays,metric:metric,cooperative:cooperative,target:target})">Invitar al grupo</button>
    </details>
   }
   @for(g of groups();track g.id){
-    <article>
+    <article [id]="'gym-'+g.id">
       <strong>Competencia de {{g.host}} · {{g.days}} días</strong>
       <small>{{g.done?'Finalizó':g.active?'Cierre':'Invitación hasta'}} {{date(g.ends)}} {{g.done?'':' · '+countdown(g.ends)}}</small>
+      <p>Meta {{g.cooperative?'conjunta':'individual'}} de {{g.target}} {{g.metric==='sessions'?'sesiones completas':'días entrenados'}}. {{g.cooperative?'Se suman los aportes del grupo.':'Gana quien sume más. Los empates comparten el puesto.'}}</p>
       @if(g.active){
+       @if(g.cooperative){<strong>{{sum(g.board)}} de {{g.target}} · {{sum(g.board)>=g.target?'¡Meta lograda!':g.done?'Meta incompleta':'En curso'}}</strong><progress [max]="g.target" [value]="sum(g.board)"></progress>}
+       @if(g.log){<details><summary>Mis aportes</summary>@for(row of g.log;track $index){<small>{{row}}</small>}@empty{<small>Sin sesiones contabilizadas.</small>}</details>}
        @for(member of g.board;track $index){
-        <div class="row"><b>{{member.name}}</b><span>{{member.count}} días {{g.done&&member.count===g.board[0].count?' · 1º':''}}</span></div>
+        <div class="row"><b>{{member.name}}</b><span>{{member.count}} {{g.metric==='days'?'días':'ses.'}} {{!g.cooperative&&g.done&&member.count===g.board[0].count?' · 1º':''}}</span></div>
        }
       }@else{
-        <p>Aceptaron {{g.ready}} de {{g.total}}. Al empezar se compartirán tu nombre y tus puntos con el grupo. Gana quien sume más días con una sesión completa, hora argentina. Si alguien sale, se cancela para todos.</p>
+        <p>Aceptaron {{g.ready}} de {{g.total}}. Al empezar se compartirán tu nombre y tus puntos con el grupo. Se usa la fecha de Argentina. Si alguien sale, se cancela para todos.</p>
         @if(!g.accepted){<button class="btn btn-primary" (click)="run('joinGroup',{group:g.id})">Aceptar competencia</button>}
       }
       @if(!g.done){<button class="link" (click)="groupCancel(g.id)">Cancelar para todos</button>}
     </article>
   }
   <details><summary>Historial de notificaciones</summary>
+   @for(g of groups();track g.id){
+    @let type=g.done?'Cierre':g.active?'Aceptación':'Invitación';
+    <button class="link" (click)="goTo(g.id);mark(g.id+type)">{{unread(g.id+type,type)&&!preferences()['Grupo']?'Nuevo · ':''}}Grupo de {{g.host}} · {{type}}</button>
+   }
+   @for(n of notices();track n.activity){
+    <button class="link" (click)="mark(n.activity+'Cancelado')">{{unread(n.activity+'Cancelado','Cancelado')?'Nuevo · ':''}}Actividad cancelada · {{date(n.happened+'Z')}}</button>
+   }
    @for(f of friends();track f.id){
     @for(e of f.events;track e.id){
      @if(!e.own||e.active){
-      <button class="link" (click)="goTo(e.id)">{{alert(f,e)?'Nuevo · ':''}}{{f.name}} · {{modes[e.kind]}} · {{e.done?'Cerrado':e.active?'Aceptado':'Invitación'}}</button>
+      <button class="link" (click)="goTo(e.id);readNotice(f,e)">{{alert(f,e)?'Nuevo · ':''}}{{f.name}} · {{modes[e.kind]}} · {{e.done?'Cerrado':e.active?'Aceptado':'Invitación'}}</button>
      }
     }
    }
   </details>
+  <label>Período de medallas y ranking<select [(ngModel)]="period"><option [ngValue]="0">Todo el historial disponible</option>@for(n of [7,30,90,365];track n){<option [ngValue]="n">Últimos {{n}} días</option>}</select></label>
   <details><summary>Historial de medallas</summary>
+   <label>Compañero<select [(ngModel)]="filter"><option value="">Todos</option>@for(f of friends();track f.id){@if(!f.blocked){<option [value]="f.id">{{f.name}}</option>}}</select></label>
+   @for(g of groups();track g.id){
+    @if(!filter&&g.done&&g.active&&visible(g.ends)&&g.cooperative&&sum(g.board)>=g.target){<p>🏅 Meta grupal · {{g.target}} {{g.metric==='days'?'días':'sesiones'}} · {{date(g.ends)}}</p>}
+   }
    <small>Una medalla por victoria o meta compartida en las últimas 100 actividades de cada vínculo activo.</small>
    @for(f of friends();track f.id){
     @for(e of f.events;track e.id){
-     @if(e.done&&e.active&&(result(e)==='Ganaste'||result(e)==='¡Meta lograda!')){
+     @if((!filter||filter===f.id)&&visible(e.ends)&&e.done&&e.active&&(result(e)==='Ganaste'||result(e)==='¡Meta lograda!')){
       <p>🏅 {{modes[e.kind]}} · {{f.name}} · {{date(e.ends)}}</p>
      }
     }
    }
   </details>
   <details><summary>Preferencias de avisos de tu cuenta</summary>
-   @for(type of ['Invitación','Aceptación','Sesión completa','Cierre'];track type){
+   @for(type of ['Invitación','Aceptación','Sesión completa','Cierre','Grupo','Cancelado'];track type){
     <button class="link" (click)="mark(type,!preferences()[type])">{{preferences()[type]?'Activar':'Silenciar'}} · {{type}}</button>
    }
   </details>
@@ -82,6 +103,17 @@
   @if(f.blocked){<button class="link" (click)="run('unlink',{link:f.id})">Desbloquear</button>}
   @else{
    @let results=medals(f);
+   <details><summary>Preferencias para entrenar juntos</summary>
+    @let d=draftFor(f);
+    <small>Solo se comparte la coincidencia con {{f.name}} cuando ambos aceptan. Podés retirar el permiso.</small>
+    <label>Objetivo<select [(ngModel)]="d.objective"><option value="habit">Constancia</option><option value="progress">Superación</option><option value="routine">Entrenar juntos</option></select></label>
+    <div class="row">@for(dayName of weekdays;track dayName){
+     <button class="btn" [class.btn-secondary]="!day(d.available,$index)" [class.btn-primary]="day(d.available,$index)" [attr.aria-pressed]="day(d.available,$index)" (click)="changeDay(f,$index)">{{dayName}}</button>
+    }</div>
+    <button class="btn btn-primary" [disabled]="!d.available||busy()" (click)="run('choice',{link:f.id,objective:d.objective,available:d.available})">Compartir coincidencias</button>
+    @if(f.choice){<button class="link" (click)="run('choice',{link:f.id,objective:null})">Retirar permiso</button>}
+    @if(f.common){<strong>{{commonDays(f.common.days)||'Todavía no coinciden en un día'}}</strong>}
+   </details>
    @if(f.ranking){<section><strong>Ranking privado · victorias</strong>Vos {{results.wins}} · {{f.name}} {{results.losses}}<small>Últimas 100 actividades. Cada duelo ganado suma una victoria. Los empates no suman.</small></section>}
    <button class="btn btn-primary" (click)="editing=editing===f.id?'':f.id">{{editing===f.id?'Cerrar propuesta':'Retar o entrenar juntos'}}</button>
    @if(editing===f.id){
@@ -120,6 +152,7 @@
       <small>{{rule(e.kind)}} Desde la aceptación hasta el cierre. Solo sesiones completas sincronizadas.</small>
       @if(e.active){
        @for(s of [e.mine,e.other];track $index){<label>{{$first?'Vos':f.name}} · {{s.count}} {{unit(e.kind,s.count)}} {{s.status||''}}@if(e.details.goal){<progress [value]="s.count" [max]="e.kind==='streak'?e.details.days/7:e.details.goal"></progress>}</label>}
+       @if(e.mine.log){<details><summary>Cómo sumé mis puntos</summary>@for(row of e.mine.log;track $index){<small>{{row}}</small>}@empty{<small>Sin registros válidos.</small>}</details>}
        <strong>{{result(e)}}</strong>
        @if(e.done&&result(e)==='Ganaste'){<small>🏅 Duelo ganado · {{date(e.ends)}}</small>}
        @if(e.done&&result(e)==='¡Meta lograda!'){<small>🏅 Trabajo en equipo · {{date(e.ends)}}</small>}

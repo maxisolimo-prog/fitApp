@@ -226,7 +226,19 @@ export class ProgressChatComponent {
         candidate?'Podés proponer «'+candidate.name+'» ('+candidate.duration+' min). '+(recent.some(w=>w.routineId===candidate.id)?'Está entre tus rutinas más repetidas este mes.':'Es una de tus rutinas más cortas.')+' Confirmá si les sirven el tiempo y el equipo.':'Acuerden el equipo y el tiempo antes de compartir una rutina.';
       const challenge=habits?'En 28 días entrenaste '+habits+' días. Como referencia, podés proponer '+target+' días en una semana y acordarlo con tu compañero.':'Todavía faltan sesiones propias para sugerir una meta. ¿Cuántos días tienen disponibles?';
       for(const g of data.groups)if(g.active&&!g.done)lines.push('Grupo de '+g.host+' · '+g.board.map((m:{name:string;count:number})=>m.name+' '+m.count).join(', ')+'.');
-      this.social.set(!contacts.length?'Primero invitá a un compañero en Mis GymBros.':/rutina|entrenar juntos/.test(text)?idea:/sugeri|recomenda|propon/.test(text)?challenge:lines.slice(0,4).join(' ')||challenge);
+      const paired:string[]=[];
+      for(const f of data.list){
+        if(!f.common||f.blocked)continue;
+        const days=['lunes','martes','miércoles','jueves','viernes','sábado','domingo'].filter((_,i)=>f.common.days&(1<<i));
+        if(!days.length){paired.push(f.name+' · No hay días en común. ¿Pueden revisar la disponibilidad?');continue;}
+        const why=f.name+' · Coinciden '+days.join(', ')+'. ';
+        const option=f.common.objective==='progress'?'Los dos eligieron superación. Pueden comparar su mejora en un ejercicio que ambos conozcan.':
+          f.common.objective==='habit'?'Quieren constancia. Propongo un reto de '+Math.min(days.length,target)+' días en una semana.':
+          f.common.objective==='routine'?idea:'Tienen objetivos distintos. ¿Prefieren una rutina compartida o un reto de constancia?';
+        paired.push(why+option);
+      }
+      const suggestion=paired.length?paired.slice(0,3).join(' '):challenge+' Para cruzar disponibilidad, ambos pueden completar Preferencias para entrenar juntos en Mis GymBros.';
+      this.social.set(!contacts.length?'Primero invitá a un compañero en Mis GymBros.':/rutina|entrenar juntos/.test(text)?(shared||!paired.length?idea:suggestion):/sugeri|recomenda|propon/.test(text)?suggestion:lines.slice(0,4).join(' ')||suggestion);
       setTimeout(()=>{if(this.lookup===serial)this.social.set('');},30000);
     }catch{if(this.lookup===serial)this.social.set('No pude actualizar los retos. Volvé a probar con conexión.');}
   }

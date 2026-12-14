@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS gym_rules (
+ group_id CHAR(32) PRIMARY KEY,
+ cooperative TINYINT NOT NULL,
+ metric VARCHAR(16) NOT NULL,
+ target INT NOT NULL,
+ FOREIGN KEY(group_id) REFERENCES gym_groups(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS gym_choices (
+ link_id CHAR(32) NOT NULL,
+ user_id BIGINT UNSIGNED NOT NULL,
+ objective VARCHAR(16) NOT NULL,
+ available INT NOT NULL,
+ PRIMARY KEY(link_id,user_id),
+ FOREIGN KEY(link_id) REFERENCES gym_links(id) ON DELETE CASCADE,
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS gym_notices (
+ user_id BIGINT UNSIGNED NOT NULL,
+ activity CHAR(32) NOT NULL,
+ happened DATETIME(3) NOT NULL,
+ PRIMARY KEY(user_id,activity),
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;

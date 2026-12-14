@@ -31,7 +31,7 @@ export function gymRoutes(pool:Pool,scale:number){
         }
         if(action==='pref'){
           const {key,enabled}=req.body;
-          check(typeof key==='string'&&/^(?:[a-f0-9]{32})?(?:Invitación|Aceptación|Sesión completa|Cierre|Grupo)?$/.test(key)&&key.length&&typeof enabled==='boolean');
+          check(typeof key==='string'&&/^(?:[a-f0-9]{32})?(?:Invitación|Aceptación|Sesión completa|Cierre|Grupo|Cancelado)?$/.test(key)&&key.length&&typeof enabled==='boolean');
           await db.query(enabled?'INSERT IGNORE INTO gym_settings VALUES(?,?)':'DELETE FROM gym_settings WHERE user_id=? AND pref=?',[me,key]);return {};
         }
         if(action==='live'){
@@ -73,12 +73,16 @@ export function gymRoutes(pool:Pool,scale:number){
                 if(e.done&&!e.final_scores)await db.query('UPDATE gym_events SET final_scores=? WHERE id=? AND final_scores IS NULL',[JSON.stringify(scores),e.id]);
               }
               events.push({id:e.id,kind:e.kind,own:e.author===me,active:!!e.started,done:!!e.done,
-                ends:e.ends.replace(' ','T')+'Z',details:JSON.parse(e.details),mine:scores?.[me],other:scores?.[p.peer]});
+                ends:e.ends.replace(' ','T')+'Z',details:JSON.parse(e.details),mine:scores?.[me],other:scores?{...scores[p.peer],log:undefined}:undefined});
             }
-            list.push({opted:!!p.opted,ranking:!!p.ranking,id:p.id,name:p.name||'Atleta',blocked:!!p.blocked_by,events});
+            const choices=await rows(db,'SELECT user_id,objective,available FROM gym_choices WHERE link_id=?',p.id);
+            const own=choices.find(c=>c.user_id===me),other=choices.find(c=>c.user_id!==me);
+            const common=own&&other?{days:own.available&other.available,objective:own.objective===other.objective?own.objective:'mixed'}:null;
+            list.push({common,choice:own?{objective:own.objective,available:own.available}:null,opted:!!p.opted,ranking:!!p.ranking,id:p.id,name:p.name||'Atleta',blocked:!!p.blocked_by,events});
           }
           const settings=await rows(db,'SELECT pref FROM gym_settings WHERE user_id=?',me);
-          return {list,groups:await groups(db,me),prefs:Object.fromEntries(settings.map(s=>[s.pref,true])),invited:!!(await rows(db,'SELECT owner_id FROM gym_invites WHERE owner_id=? AND expires>UTC_TIMESTAMP(3)',me)).length};
+          const notices=await rows(db,'SELECT activity,happened FROM gym_notices WHERE user_id=? ORDER BY happened DESC LIMIT 50',me);
+          return {list,notices,groups:await groups(db,me),prefs:Object.fromEntries(settings.map(s=>[s.pref,true])),invited:!!(await rows(db,'SELECT owner_id FROM gym_invites WHERE owner_id=? AND expires>UTC_TIMESTAMP(3)',me)).length};
         }
         check(typeof link==='string');
         const [pair]=await rows(db,'SELECT * FROM gym_links WHERE id=? AND (a=? OR b=?) FOR UPDATE',link,me,me);
@@ -94,7 +98,17 @@ export function gymRoutes(pool:Pool,scale:number){
         check(!pair.blocked_by);
         if(action==='block'){
           await db.query('DELETE FROM gym_events WHERE link_id=?',[link]);
+          await db.query('DELETE FROM gym_choices WHERE link_id=?',[link]);
           await db.query('UPDATE gym_links SET blocked_by=? WHERE id=?',[me,link]);return {};
+        }
+        if(action==='choice'){
+          const {objective,available}=req.body;
+          if(objective===null)await db.query('DELETE FROM gym_choices WHERE link_id=? AND user_id=?',[link,me]);
+          else{
+            check(typeof objective==='string'&&['routine','habit','progress'].includes(objective)&&Number.isInteger(available)&&available>=1&&available<=127,'Elegí al menos un día.');
+            await db.query('INSERT INTO gym_choices VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE objective=VALUES(objective),available=VALUES(available)',[link,me,objective,available]);
+          }
+          return {};
         }
         if(action==='rank'){
           check(typeof req.body.enabled==='boolean');
@@ -128,6 +142,7 @@ export function gymRoutes(pool:Pool,scale:number){
         const [e]=await rows(db,'SELECT * FROM gym_events WHERE id=? AND link_id=? AND ends>UTC_TIMESTAMP(3) FOR UPDATE',event,link);
         check(e);
         if(action==='cancel'){
+          await db.query('INSERT IGNORE INTO gym_notices VALUES (?,?,UTC_TIMESTAMP(3)),(?,?,UTC_TIMESTAMP(3))',[pair.a,event,pair.b,event]);
           await db.query('DELETE FROM gym_events WHERE id=?',[event]);return {};
         }
         check(action==='accept'&&!e.started&&e.author!==me);
